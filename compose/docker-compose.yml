@@ -135,6 +135,7 @@ x-tai-app-env: &tai-app-env
   HOOKS_REDIS_URL: redis://redis:6379/0
   ACCESS_CONTROL_REDIS_URL: redis://redis:6379/0
   CONNECTOR_STORE_REDIS_URL: redis://redis:6379/0
+  TAI_SANDBOX_REDIS_URL: redis://redis:6379/0
 
   # --- namespace fallback ------------------------------------------------------
   # Catch-all for every redis consumer without a specific *_REDIS_URL above; the

@@ -223,6 +223,20 @@ picks **exactly one** of two mutually exclusive modes:
   stop, never an improvised substitute. The base server image deliberately omits
   it to stay lean.
 
+**Session ledger (both modes).** The sandbox keeps one ledger of its sessions on
+Redis, read by every worker: `TAI_SANDBOX_REDIS_URL`, or the shared
+`TAI_DEFAULT_REDIS_URL` when it is unset. The compose file sets
+`TAI_SANDBOX_REDIS_URL` to the core redis; a deployment of its own must set one of
+the two wherever a provider runs, or the app's start fails naming them. The
+ledger's timeouts and the session bounds are admin settings of the `TAI_SANDBOX_`
+group, each with a default: `TAI_SANDBOX_KEY_PREFIX` (the ledger keys' namespace,
+read at start only), `TAI_SANDBOX_CREATE_TIMEOUT_SECONDS`,
+`TAI_SANDBOX_PREPARE_TIMEOUT_SECONDS`,
+`TAI_SANDBOX_PREPARED_ENVIRONMENT_RETENTION_SECONDS`,
+`TAI_SANDBOX_EXEC_OUTPUT_MAX_BYTES`, `TAI_SANDBOX_PUT_FILE_MAX_BYTES`,
+`TAI_SANDBOX_FILE_TRANSFER_TIMEOUT_SECONDS` and `TAI_SANDBOX_EGRESS_ALLOW`;
+`compose/.env.example` lists their defaults.
+
 **Host prerequisite (container mode, builtin engine).** The engine
 (`docker:28-dind-rootless`) runs a **rootless** docker-in-docker daemon:
 rootlesskit must create an unprivileged Linux user namespace for it. On a host
