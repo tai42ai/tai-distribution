@@ -28,7 +28,7 @@ tai42-toolbox[http,classifier]==6.1.20
 tai42-cli==25.0.0
 tai42-skeleton[toolbox,files]==48.0.0
 tai42-agents==17.1.1
-tai42-storage-local==6.0.0
+tai42-storage-local==6.0.1
 tai42-backend-arq==11.0.12
 tai42-identity-redis==6.0.14
 tai42-sandbox-docker==4.1.13
