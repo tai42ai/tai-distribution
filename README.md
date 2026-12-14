@@ -231,7 +231,7 @@ the two wherever a provider runs, or the app's start fails naming them. The
 ledger's timeouts and the session bounds are admin settings of the `TAI_SANDBOX_`
 group, each with a default: `TAI_SANDBOX_KEY_PREFIX` (the ledger keys' namespace,
 read at start only), `TAI_SANDBOX_CREATE_TIMEOUT_SECONDS`,
-`TAI_SANDBOX_PREPARE_TIMEOUT_SECONDS`,
+`TAI_SANDBOX_PREPARE_TIMEOUT_SECONDS`, `TAI_SANDBOX_PREPARE_POLL_SECONDS`,
 `TAI_SANDBOX_PREPARED_ENVIRONMENT_RETENTION_SECONDS`,
 `TAI_SANDBOX_EXEC_OUTPUT_MAX_BYTES`, `TAI_SANDBOX_PUT_FILE_MAX_BYTES`,
 `TAI_SANDBOX_FILE_TRANSFER_TIMEOUT_SECONDS` and `TAI_SANDBOX_EGRESS_ALLOW`;
