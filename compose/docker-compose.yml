@@ -192,8 +192,8 @@ x-tai-app-env: &tai-app-env
   #     (tcp://sandbox-engine:2376, `sandbox` profile). The mTLS client certs
   #     are a fixed RO volume mount at /certs/client, NOT env, so no cert path
   #     ever becomes a deployment-owned anchor key.
-  #   SANDBOX_LOCAL_ROOT  — the sandbox-local host workspace ROOT (direct/host
-  #     mode). Persistent workspaces live at <SANDBOX_LOCAL_ROOT>/<workspace_key>,
+  #   SANDBOX_LOCAL_ROOT  — the sandbox-local host ROOT (host mode). A key's
+  #     persistent disks live at <SANDBOX_LOCAL_ROOT>/tai-sbx.<workspace_key>.*,
   #     so it MUST resolve to the provisioned tai-sandbox-local-data volume
   #     (mounted into serve+backend below) for the `persistent` tier to survive.
   SANDBOX_DOCKER_HOST: "${SANDBOX_DOCKER_HOST:-}"
@@ -296,8 +296,8 @@ services:
       # sandbox-docker provider reads cert.pem/key.pem/ca.pem from this fixed
       # path (never env). Empty + unused when the `sandbox` profile is off.
       - tai-sandbox-certs:/certs/client:ro
-      # Direct/host mode (sandbox-local) persistent workspace ROOT. Persistent
-      # workspaces live at <SANDBOX_LOCAL_ROOT>/<workspace_key>, so this MUST be
+      # Host mode (sandbox-local) ROOT. A key's persistent disks live at
+      # <SANDBOX_LOCAL_ROOT>/tai-sbx.<workspace_key>.*, so this MUST be
       # a provisioned volume for the `persistent` tier to survive a container
       # restart — the reciprocal of the engine block-store dependency below.
       # Mutually exclusive with docker mode; unused/empty under sandbox-docker.
@@ -388,7 +388,7 @@ services:
       # sandbox-docker provider reads cert.pem/key.pem/ca.pem from this fixed
       # path (never env). Empty + unused when the `sandbox` profile is off.
       - tai-sandbox-certs:/certs/client:ro
-      # Direct/host mode (sandbox-local) persistent workspace ROOT — same volume
+      # Host mode (sandbox-local) ROOT — same volume
       # serve mounts (both run agent code). MUST be provisioned for the
       # `persistent` tier to survive; mutually exclusive with docker mode.
       - tai-sandbox-local-data:${SANDBOX_LOCAL_ROOT:-/var/lib/tai-sandbox-local}
@@ -764,8 +764,8 @@ services:
   # it under /etc/sysctl.d/ for reboots). The daemon still runs fully rootless; this
   # only relaxes a host-level userns restriction. If you cannot change the host, point
   # SANDBOX_DOCKER_HOST at an EXTERNAL engine host that allows it (the provider `host`
-  # is a tcp:// endpoint over mTLS), or use tai42-sandbox-local (no isolation) on a
-  # trusted single-tenant box.
+  # is a tcp:// endpoint over mTLS). The host provider (tai42_sandbox_local.provider)
+  # needs the same relaxation: it makes a user namespace per session.
   #
   # DURABLE BLOCK STORE (reciprocal dependency): the sandbox engine creates/adopts
   # the persistent tai-sbx-<workspace_key> volumes ON this engine; they are docker
@@ -914,8 +914,8 @@ volumes:
   # durability="persistent" survive an engine recycle (the reciprocal dependency
   # stated on the sandbox-engine service).
   tai-sandbox-engine-data:
-  # Sandbox-local persistent workspace root (direct/host mode), mounted into
-  # serve+backend at SANDBOX_LOCAL_ROOT so persistent host workspaces survive a
+  # Sandbox-local root (host mode), mounted into serve+backend at
+  # SANDBOX_LOCAL_ROOT so a key's persistent disks survive a
   # container restart. Mutually exclusive with the engine store.
   tai-sandbox-local-data:
   # Shared mTLS client certs (cert.pem/key.pem/ca.pem) dind generates and

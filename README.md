@@ -210,13 +210,20 @@ picks **exactly one** of two mutually exclusive modes:
   workspaces are durable only when the engine's block store is provisioned (a
   named volume / PVC on node-independent storage); an ephemeral session leaves no
   durable footprint.
-- **Direct/host mode (`sandbox_module: tai42_sandbox_local`).** No engine, no
-  certs, no session image: the agent's code runs **directly on the host** — the
-  serve/backend process itself — with **NO isolation**. The workspace is the host
-  directory `<SANDBOX_LOCAL_ROOT>/<workspace_key>`, so `SANDBOX_LOCAL_ROOT` must
-  resolve to provisioned, persistent storage (a volume / PVC mounted into
-  serve+backend) for a persistent workspace to survive a restart or node move.
-  Running the coding agent in direct mode is an **operator prerequisite**: the
+- **Host mode (`sandbox_module: tai42_sandbox_local.provider`).** No engine, no
+  certs, no session image: the agent's code runs **on the host** of the
+  serve/backend process, isolation `none`, each session in a user, network, mount
+  and pid namespace of its own that enforces its network tier: it sees the host's
+  filesystem as the provider's user reads it, but no other session's disks and only
+  its own processes. The host provides `unshare`, `nsenter`, `setpriv`,
+  `pivot_root`, `ip`, `iptables-restore`, `ip6tables-restore` and `pasta`, and allows
+  unprivileged user namespaces (in a container: a seccomp profile admitting
+  `unshare`, `clone`, `mount` and `pivot_root`, or a capability). A key's persistent disks are the host
+  directories `<SANDBOX_LOCAL_ROOT>/tai-sbx.<workspace_key>.workspace` and `.home`, so
+  `SANDBOX_LOCAL_ROOT` must resolve to provisioned, persistent storage (a volume / PVC
+  mounted into serve+backend) for a persistent workspace to survive a restart or node
+  move.
+  Running the coding agent in host mode is an **operator prerequisite**: the
   operator installs the coding runtime on the host — the `claude-agent-sdk` wheel,
   which bundles the Claude Code CLI (no separate Node.js) — at the **same pinned
   SDK version** the session image carries (below); a version mismatch is a hard
@@ -250,8 +257,8 @@ To run the rootless engine there, permit unprivileged user namespaces on the hos
 `/etc/sysctl.d/` for reboots). The daemon still runs fully rootless — this only
 relaxes a host-level userns restriction. If you cannot change the host, point
 `SANDBOX_DOCKER_HOST` at an **external** engine host that allows it (a `tcp://`
-endpoint over mTLS), or use the direct/host provider (`tai42_sandbox_local`, no
-isolation) on a trusted single-tenant box.
+endpoint over mTLS). The host provider (`tai42_sandbox_local.provider`) needs the
+same relaxation: it makes a user namespace per session.
 
 **Session images (container mode).** Two pinned images ship on the release lane,
 each multi-arch, SBOM- and provenance-attested, trivy-gated before push, and
@@ -285,7 +292,7 @@ plugin-version-agnostic) and no credentials — the chosen operator credential
 (`TAI_AGENTS_CLAUDE_API_KEY` **or** `TAI_AGENTS_CLAUDE_OAUTH_TOKEN`, exactly one)
 is injected into the session at runtime, never baked. The **SDK pin has a single
 source**: `docker/sandbox-images/claude-code/requirements.txt`. The server-side
-plugin pins the SDK to the same version, and direct/host mode installs that same
+plugin pins the SDK to the same version, and host mode installs that same
 version on the host.
 
 ## Upgrading
