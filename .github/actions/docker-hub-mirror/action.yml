@@ -1,0 +1,34 @@
+name: Docker Hub mirror
+description: >-
+  Point the runner's Docker daemon at a pull-through mirror of Docker Hub, so the
+  job's own pulls (compose, docker run) read Docker Hub images from the mirror.
+  The daemon reloads the setting in place, so running service containers stay up;
+  an image the mirror does not hold is still pulled from Docker Hub.
+
+inputs:
+  mirror:
+    description: Base URL of the Docker Hub pull-through mirror.
+    default: "https://mirror.gcr.io"
+
+runs:
+  using: composite
+  steps:
+    - name: Set the daemon's registry mirror
+      shell: bash
+      env:
+        MIRROR: ${{ inputs.mirror }}
+      run: |
+        set -euo pipefail
+        conf=/etc/docker/daemon.json
+        current=$(sudo cat "$conf" 2>/dev/null || echo '{}')
+        echo "$current" | jq --arg m "$MIRROR" '."registry-mirrors" = [$m]' | sudo tee "$conf" >/dev/null
+        sudo kill -HUP "$(pidof dockerd)"
+        for _ in $(seq 1 20); do
+          if docker info --format '{{json .RegistryConfig.Mirrors}}' | jq -e --arg m "$MIRROR/" 'index($m) != null' >/dev/null; then
+            echo "Docker Hub mirror: $MIRROR"
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "::error::the Docker daemon did not take the registry mirror $MIRROR" >&2
+        exit 1
