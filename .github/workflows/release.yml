@@ -101,7 +101,15 @@ jobs:
       packages: write # push per-arch digests to GHCR
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pull Docker Hub images through the mirror
+        uses: ./.github/actions/docker-hub-mirror
+      # BuildKit pulls the Dockerfiles' Docker Hub base images itself, apart from the
+      # daemon; its own mirror setting sends those pulls to mirror.gcr.io.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
       - name: Derive version from tag
         id: ver
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
@@ -296,7 +304,10 @@ jobs:
           path: /tmp/digests
           pattern: digest-${{ matrix.image }}-*
           merge-multiple: true
+      # The builder starts BuildKit from its Docker Hub image, named here on the mirror.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
       - name: Log in to Docker Hub
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
@@ -390,7 +401,10 @@ jobs:
       packages: read # read the released manifest list from GHCR
       id-token: write # cosign keyless OIDC
     steps:
+      # The builder starts BuildKit from its Docker Hub image, named here on the mirror.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
       - name: Log in to GHCR
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
