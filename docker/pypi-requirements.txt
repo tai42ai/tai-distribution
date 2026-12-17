@@ -26,8 +26,8 @@ tai42-contract==36.0.0
 tai42-kit[langgraph-checkpoint-postgres]==31.0.0
 tai42-toolbox[http,classifier]==7.0.8
 tai42-cli==29.0.0
-tai42-skeleton[toolbox,files]==55.0.0
-tai42-agents==18.0.6
+tai42-skeleton[toolbox,files]==56.0.0
+tai42-agents==18.0.7
 tai42-storage-local==7.0.0
 tai42-backend-arq==11.0.22
 tai42-identity-redis==6.0.24
