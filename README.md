@@ -316,10 +316,10 @@ TAI_VERSION=X.Y.Z docker compose pull
 TAI_VERSION=X.Y.Z docker compose up -d
 
 # 2. Move every marketplace-installed plugin to its newest compatible version.
-docker compose exec serve tai plugins upgrade --all
+docker compose exec serve tai marketplace upgrade --all
 
 # 3. Verify: every row's compat verdict and update availability.
-docker compose exec serve tai plugins installed
+docker compose exec serve tai marketplace installed
 ```
 
 **Why the plugins survive the image swap.** A new tag replaces the container
@@ -336,7 +336,7 @@ cannot load, and because the manifest names it the new container **refuses to
 boot**: the process exits naming the module, its kind and the reason, rather
 than coming up without a plugin the manifest asked for. Fix or update the
 plugin, point the manifest at a working one, or remove it from the manifest,
-then boot again. `tai plugins upgrade --all` keeps the installed set current so
+then boot again. `tai marketplace upgrade --all` keeps the installed set current so
 this does not arise: it moves every installed plugin onto its newest version
 compatible with the running core, re-patching the manifest and
 reloading as it goes, and reports one outcome per plugin (`upgraded` /
@@ -350,7 +350,7 @@ exception is **router** and **middleware** plugins: their handlers and middlewar
 stack are frozen into the ASGI app when the process builds, so a router or
 middleware plugin — net-new or an upgrade of an already-listed one — takes effect
 only when each pod/container restarts. Step 3's
-`tai plugins installed` confirms the result: each row's compat verdict and
+`tai marketplace installed` confirms the result: each row's compat verdict and
 update availability.
 
 ## Building locally
