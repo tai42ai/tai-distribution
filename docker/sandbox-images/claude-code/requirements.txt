@@ -1,6 +1,8 @@
-# Single source of the claude-agent-sdk pin. The sandbox session image and the
-# server-side plugin install the SDK at the SAME version; a review checks the
-# two match. The wheel bundles the real Claude Code CLI (`claude` binary) — no
-# separate Node.js runtime is installed. Multi-arch manylinux wheels
+# Single source of the claude-agent-sdk pin in this image. The claude_code session
+# kind and its e2e environment pin the SAME release, moved with this line as one
+# change; the engine refuses to start on an SDK other than its pin. mcp is pinned
+# beside it, at the release the platform's lock holds. The wheel bundles the real
+# Claude Code CLI (`claude` binary). Multi-arch manylinux wheels
 # (aarch64 + x86_64), Python 3.10+.
-claude-agent-sdk==0.2.144
+claude-agent-sdk==0.2.187
+mcp==1.30.0
