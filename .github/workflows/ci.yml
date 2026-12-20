@@ -582,6 +582,8 @@ jobs:
         # vars — a new required var here is a new red until it is added.
         env:
           POSTGRES_PASSWORD: ci-validate-only
+          TAI_DEFAULT_NETWORK_SUBNET: 10.231.0.0/24
+          TAI_SANDBOX_CTRL_NETWORK_SUBNET: 10.231.1.0/24
           LANGFUSE_CLICKHOUSE_PASSWORD: ci-validate-only
           LANGFUSE_ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
           LANGFUSE_INIT_ORG_ID: ci-org
@@ -620,8 +622,10 @@ jobs:
       # redis-cli exits 0 whatever the server answers.
       - name: bundle Redis serves the JSON and search commands
         env:
-          # The compose file's only `${VAR:?}` guard; nothing connects to postgres here.
+          # The compose file's `${VAR:?}` guards; nothing connects to postgres here.
           POSTGRES_PASSWORD: ci-validate-only
+          TAI_DEFAULT_NETWORK_SUBNET: 10.231.0.0/24
+          TAI_SANDBOX_CTRL_NETWORK_SUBNET: 10.231.1.0/24
         run: |
           set -euo pipefail
           compose=(docker compose -f compose/docker-compose.yml)

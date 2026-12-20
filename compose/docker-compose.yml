@@ -191,10 +191,8 @@ x-tai-app-env: &tai-app-env
   SANDBOX_DOCKER_HOST: "${SANDBOX_DOCKER_HOST:-}"
   SANDBOX_LOCAL_ROOT: "${SANDBOX_LOCAL_ROOT:-}"
   # The deployment's own private networks a session on the `internal` tier
-  # reaches: the subnets the top-level `networks:` block fixes for `default` and
-  # `sandbox-ctrl`, comma-separated. They MUST equal those two subnets — change
-  # both places together.
-  TAI_SANDBOX_INTERNAL_CIDRS: "10.231.0.0/24,10.231.1.0/24"
+  # reaches: the subnets `.env` sets for `default` and `sandbox-ctrl`.
+  TAI_SANDBOX_INTERNAL_CIDRS: "${TAI_DEFAULT_NETWORK_SUBNET:?set TAI_DEFAULT_NETWORK_SUBNET in .env},${TAI_SANDBOX_CTRL_NETWORK_SUBNET:?set TAI_SANDBOX_CTRL_NETWORK_SUBNET in .env}"
   # The image the sandbox-docker provider runs its one-shot packet-filter helper
   # from: the engine's own pinned image, which carries iptables and ip6tables.
   SANDBOX_DOCKER_NETFILTER_IMAGE: *sandbox-engine-image
@@ -713,11 +711,13 @@ services:
   # SESSION REACH is the provider's packet filter, not the engine's networks: the
   # sandbox-docker provider programs the daemon's filter per network tier through
   # a one-shot helper container run from this same image
-  # (SANDBOX_DOCKER_NETFILTER_IMAGE). A `none` session reaches nothing; an
-  # `internal` session reaches the subnets TAI_SANDBOX_INTERNAL_CIDRS lists; an
-  # `egress` session reaches the internet with every private range dropped, so it
-  # reaches nothing of the deployment. No session reaches the control API: it
-  # holds no client cert.
+  # (SANDBOX_DOCKER_NETFILTER_IMAGE). Every session reaches its resolver on port
+  # 53, the deployment's engine hosts and its own way hosts. Beyond those, a
+  # `none` session reaches nothing; an `internal` session reaches the subnets
+  # TAI_SANDBOX_INTERNAL_CIDRS lists, sandbox-ctrl's among them, where the
+  # control API listens; an `egress` session reaches the internet with every
+  # private range dropped. No session can use the control API: it takes mTLS
+  # and a session holds no client cert.
   #
   # ENGINE POSTURE — privileged CONTAINER, ROOTLESS daemon. The image's own user
   # and entrypoint run dockerd rootless (uid 1000) via rootlesskit, so inner
@@ -807,22 +807,22 @@ services:
       retries: 30
       start_period: 60s
 
-# The deployment's networks, each on a fixed private subnet: the app env's
-# TAI_SANDBOX_INTERNAL_CIDRS lists `default`'s and `sandbox-ctrl`'s, the ranges
-# an `internal` sandbox session reaches — change a subnet here and there
-# together. Services with no `networks:` key ride `default`
+# The deployment's networks. `default` and `sandbox-ctrl` sit on the private
+# subnets `.env` sets, which the app env's TAI_SANDBOX_INTERNAL_CIDRS lists as
+# the ranges an `internal` sandbox session reaches; `monitoring` takes the
+# subnet Docker picks. Services with no `networks:` key ride `default`
 # (postgres/redis/metrics/minio/rabbitmq/db-migrate/config-init).
 networks:
   default:
     ipam:
       config:
-        - subnet: 10.231.0.0/24
+        - subnet: "${TAI_DEFAULT_NETWORK_SUBNET:?set TAI_DEFAULT_NETWORK_SUBNET in .env}"
   # Sandbox control path (§ sandbox-ctrl): ONLY serve, backend and
   # sandbox-engine. serve+backend reach the engine's mTLS control API over it.
   sandbox-ctrl:
     ipam:
       config:
-        - subnet: 10.231.1.0/24
+        - subnet: "${TAI_SANDBOX_CTRL_NETWORK_SUBNET:?set TAI_SANDBOX_CTRL_NETWORK_SUBNET in .env}"
   # Monitoring path (§ monitoring): ONLY serve, backend and otel-collector of
   # this stack. A monitoring backend run as its own compose project joins it as an
   # external network (compose/langfuse/ attaches langfuse-web, reached at

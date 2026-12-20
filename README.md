@@ -204,12 +204,15 @@ picks **exactly one** of two mutually exclusive modes:
   session is an inner container of the rootless engine, on a bridge of its
   network tier; it is not on any deployment network and holds no control-API
   client cert. What a session reaches is the provider's packet filter, which the
-  provider programs on the engine per tier: a `none` session reaches nothing; an
-  `internal` session reaches the deployment's private subnets
-  (`TAI_SANDBOX_INTERNAL_CIDRS`, which the compose file sets to its networks'
-  fixed subnets); an `egress` session reaches the public internet — every
-  public address by default, or the list `TAI_SANDBOX_EGRESS_ALLOW` sets — with
-  every private range dropped, so nothing of the deployment. The engine itself is the
+  provider programs on the engine per tier. Every session reaches its resolver
+  on port 53, the deployment's engine hosts and its own way hosts; beyond those,
+  a `none` session reaches nothing; an `internal` session reaches the
+  deployment's private subnets (`TAI_SANDBOX_INTERNAL_CIDRS`, which the compose
+  file sets to the subnets `.env` gives its `default` and `sandbox-ctrl`
+  networks, `TAI_DEFAULT_NETWORK_SUBNET` and `TAI_SANDBOX_CTRL_NETWORK_SUBNET`;
+  each core stack on one host sets a pair of its own); an `egress` session
+  reaches the public internet — every public address by default, or the list
+  `TAI_SANDBOX_EGRESS_ALLOW` sets — with every private range dropped. The engine itself is the
   deployment's trusted infrastructure, on the deployment's network. Persistent
   workspaces are durable only when the engine's block store is provisioned (a
   named volume / PVC on node-independent storage); an ephemeral session leaves no
