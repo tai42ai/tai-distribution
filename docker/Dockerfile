@@ -159,7 +159,7 @@ COPY --from=siblings --exclude=.git --exclude=.venv --exclude=**/__pycache__ --e
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --refresh --no-sources \
       /src/contract \
-      "/src/kit[langgraph-checkpoint-postgres]" \
+      "/src/kit[langgraph-checkpoint-postgres,anthropic,google]" \
       "/src/toolbox[http,classifier]" \
       /src/cli \
       "/src/skeleton[toolbox,files]" \
