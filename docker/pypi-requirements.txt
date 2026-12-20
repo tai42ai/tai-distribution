@@ -15,8 +15,9 @@
 # package missing a wheel must fail the build loudly rather than fall back to a
 # source build.
 #
-# The minimal core: the platform packages and the baked reference providers
-# (local storage, arq backend, redis identity, and both sandbox providers).
+# The minimal core: the platform packages, the agents plugin, and the baked
+# reference providers (local storage, arq backend, redis identity, and both
+# sandbox providers).
 # Every other channel, config provider, storage, backend, connector, verifier,
 # and tool is installed at runtime via the marketplace or baked into a derived
 # image, and is deliberately NOT listed here. This set MUST

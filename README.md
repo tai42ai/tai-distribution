@@ -11,8 +11,8 @@ pins every first-party `tai42-*` package.
 
 `docker.io/tai42/tai` (primary) · `ghcr.io/tai42ai/tai` (mirror) — one
 minimal-core, multi-arch (amd64 + arm64) image. It ships the platform core, the
-agents plugin (`tai42-agents`, the long-running agent kinds, the coding agent
-among them), and the baked reference providers — local storage, the arq task
+agents plugin (`tai42-agents`, which carries the one agent kind, the coding
+agent), and the baked reference providers — local storage, the arq task
 backend, redis identity, and both sandbox providers — and bakes the built
 tai-studio SPA, so a single image runs every deployment role. What activates at
 boot is decided by your manifest and environment.
