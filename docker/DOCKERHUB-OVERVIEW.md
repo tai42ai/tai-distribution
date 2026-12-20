@@ -49,7 +49,7 @@ Persist all three, or a recreated container boots with the code and its registra
 
 ## Adding plugins
 
-The image is the minimal core; channels, extra storages and backends, connectors, webhook verifiers, monitoring, accounts, and the extra tools are added per deployment:
+The image is the minimal core; channels, extra storages and backends, connectors, webhook verifiers, monitoring, accounts, the coding agent, and the extra tools are added per deployment:
 
 - **Runtime, via the marketplace** — install, update, and uninstall against a running server through the marketplace API or Studio; no rebuild.
 - **Pre-installed prefix or derived image** — `pip install --prefix` onto the persistent plugins volume, or bake plugins into a derived image. `tai db migrate` discovers migration chains from both the marketplace install store and the plugins prefix.

@@ -17,8 +17,8 @@ single image runs every deployment role. What activates at boot is decided by
 your manifest and environment.
 
 Every other plugin (the channels, the S3/GitHub storages, the celery/rq
-backends, the connectors, the webhook verifiers, monitoring, accounts, and the
-extra tools) is **not** baked in. Add the ones you need at runtime through the
+backends, the connectors, the webhook verifiers, monitoring, accounts, the coding
+agent, and the extra tools) is **not** baked in. Add the ones you need at runtime through the
 [marketplace](#adding-plugins) or bake them into a
 [derived image](#adding-plugins).
 
@@ -267,7 +267,7 @@ cosign-keyless-signed:
 | Image | Carries | Wired by |
 |---|---|---|
 | `docker.io/tai42/tai-sandbox-claude-code` (mirror `ghcr.io/tai42ai/tai-sandbox-claude-code`) | `claude-agent-sdk` + its bundled `claude` CLI, `mcp`, `git`, `curl`, `node` and `npm` (no engine code, no credentials) | `TAI_AGENTS_CLAUDE_BASE_IMAGE` |
-| `docker.io/tai42/tai-sandbox-exec` (mirror `ghcr.io/tai42ai/tai-sandbox-exec`) | lean `sh` + `python3` + coreutils only (no SDK, no runner code, no credentials) | — |
+| `docker.io/tai42/tai-sandbox-exec` (mirror `ghcr.io/tai42ai/tai-sandbox-exec`) | lean `sh` + `python3` + coreutils only (no SDK, no engine code, no credentials) | — |
 
 The release lane also publishes both session images to Oracle Cloud's registry
 (OCIR) when the repository sets the Actions variable `OCIR_IMAGE_PREFIX`
@@ -285,6 +285,10 @@ verification:
 TAI_AGENTS_CLAUDE_BASE_IMAGE=docker.io/tai42/tai-sandbox-claude-code@sha256:<digest>
 ```
 
+The claude session image serves the agents plugin's coding agent. The platform image
+does not carry that plugin: install it first (`tai marketplace install tai42/agents`),
+as the `TAI_AGENTS_CLAUDE_*` settings are its own.
+
 The claude session image carries the SDK with `mcp` beside it, the SDK's bundled
 `claude` binary, and `git`, `curl`, `node` and `npm` from the base's Debian
 release, on the non-root user `sandbox` whose home is `/home/sandbox`, and
@@ -295,7 +299,7 @@ placed in the session's home before every turn, never baked: the person's
 connection when they have one, else the deployment's credential, the one setting
 `TAI_AGENTS_CLAUDE_DEPLOYMENT_CREDENTIAL` (an object `{way, fields}`). In this
 repository the **SDK pin has one source**:
-`docker/sandbox-images/claude-code/requirements.txt`. The server-side plugin pins
+`docker/sandbox-images/claude-code/requirements.txt`. The agents plugin pins
 the SDK to the same version and refuses to start its engine on any other, and
 host mode installs that same version on the host.
 
