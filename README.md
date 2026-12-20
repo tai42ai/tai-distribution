@@ -267,7 +267,7 @@ cosign-keyless-signed:
 | Image | Carries | Wired by |
 |---|---|---|
 | `docker.io/tai42/tai-sandbox-claude-code` (mirror `ghcr.io/tai42ai/tai-sandbox-claude-code`) | `claude-agent-sdk` + its bundled `claude` CLI, `mcp`, `git`, `curl`, `node` and `npm` (no engine code, no credentials) | `TAI_AGENTS_CLAUDE_BASE_IMAGE` |
-| `docker.io/tai42/tai-sandbox-exec` (mirror `ghcr.io/tai42ai/tai-sandbox-exec`) | lean `sh` + `python3` + coreutils only (no SDK, no runner code, no credentials) | the `langchain_deep_agent` group's own `session_image` setting |
+| `docker.io/tai42/tai-sandbox-exec` (mirror `ghcr.io/tai42ai/tai-sandbox-exec`) | lean `sh` + `python3` + coreutils only (no SDK, no runner code, no credentials) | — |
 
 The release lane also publishes both session images to Oracle Cloud's registry
 (OCIR) when the repository sets the Actions variable `OCIR_IMAGE_PREFIX`
