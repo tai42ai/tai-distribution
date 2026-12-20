@@ -34,8 +34,8 @@ pins every first-party `tai42-*` package.
 
 Plugin ACTIVATION never happens here — it is client-side configuration
 (`manifest.yml` + env). New plugins are not baked into the image either: the
-image is **minimal-core** (the platform packages plus one reference provider per
-infrastructure kind), and every other plugin publishes to PyPI and registers in
+image is **minimal-core** (the platform packages, the agents plugin, and one
+reference provider per infrastructure kind), and every other plugin publishes to PyPI and registers in
 the marketplace catalog, then joins a deployment at runtime (a marketplace
 install) or in a derived image. So this repo changes only when the shipped
 packaging itself changes:

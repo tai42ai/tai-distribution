@@ -10,15 +10,16 @@ pins every first-party `tai42-*` package.
 ## Image
 
 `docker.io/tai42/tai` (primary) · `ghcr.io/tai42ai/tai` (mirror) — one
-minimal-core, multi-arch (amd64 + arm64) image. It ships the platform core and
-the baked reference providers — local storage, the arq task backend, redis
-identity, and both sandbox providers — and bakes the built tai-studio SPA, so a
-single image runs every deployment role. What activates at boot is decided by
-your manifest and environment.
+minimal-core, multi-arch (amd64 + arm64) image. It ships the platform core, the
+agents plugin (`tai42-agents`, the long-running agent kinds, the coding agent
+among them), and the baked reference providers — local storage, the arq task
+backend, redis identity, and both sandbox providers — and bakes the built
+tai-studio SPA, so a single image runs every deployment role. What activates at
+boot is decided by your manifest and environment.
 
 Every other plugin (the channels, the S3/GitHub storages, the celery/rq
-backends, the connectors, the webhook verifiers, monitoring, accounts, the coding
-agent, and the extra tools) is **not** baked in. Add the ones you need at runtime through the
+backends, the connectors, the webhook verifiers, monitoring, accounts, and the
+extra tools) is **not** baked in. Add the ones you need at runtime through the
 [marketplace](#adding-plugins) or bake them into a
 [derived image](#adding-plugins).
 
@@ -291,8 +292,7 @@ TAI_AGENTS_CLAUDE_BASE_IMAGE=docker.io/tai42/tai-sandbox-claude-code@sha256:<dig
 ```
 
 The claude session image serves the agents plugin's coding agent. The platform image
-does not carry that plugin: install it first (`tai marketplace install tai42/agents`),
-as the `TAI_AGENTS_CLAUDE_*` settings are its own.
+carries that plugin, and the `TAI_AGENTS_CLAUDE_*` settings are its own.
 
 The claude session image carries the SDK with `mcp` beside it, the SDK's bundled
 `claude` binary, and `git`, `curl`, `node` and `npm` from the base's Debian
