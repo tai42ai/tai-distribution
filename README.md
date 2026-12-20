@@ -201,12 +201,16 @@ picks **exactly one** of two mutually exclusive modes:
   isolated container created by a sandbox engine over an mTLS control API. The
   app talks only to the engine (`SANDBOX_DOCKER_HOST`) — never the docker socket,
   and the app pod keeps its hardened, non-root, read-only-rootfs posture. A
-  session is an inner container of the rootless engine on its own private bridge,
-  NAT'd out for internet egress and reachable to nothing else of the deployment;
-  it is not on any deployment network and holds no control-API client cert.
-  Egress is **open by default** (README posture): the engine's egress firewall
-  allows the public internet and DNS and denies only the deployment-internal
-  ranges and cloud metadata — it is not an Anthropic-only allowlist. Persistent
+  session is an inner container of the rootless engine, on a bridge of its
+  network tier; it is not on any deployment network and holds no control-API
+  client cert. What a session reaches is the provider's packet filter, which the
+  provider programs on the engine per tier: a `none` session reaches nothing; an
+  `internal` session reaches the deployment's private subnets
+  (`TAI_SANDBOX_INTERNAL_CIDRS`, which the compose file sets to its networks'
+  fixed subnets); an `egress` session reaches the public internet — every
+  public address by default, or the list `TAI_SANDBOX_EGRESS_ALLOW` sets — with
+  every private range dropped, so nothing of the deployment. The engine itself is the
+  deployment's trusted infrastructure, on the deployment's network. Persistent
   workspaces are durable only when the engine's block store is provisioned (a
   named volume / PVC on node-independent storage); an ephemeral session leaves no
   durable footprint.

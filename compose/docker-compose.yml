@@ -52,6 +52,12 @@ x-logging: &default-logging
 # locally for dev (SOURCE=local) or pulled from Docker Hub for a release.
 x-tai-image: &tai-image "docker.io/tai42/tai:${TAI_VERSION:-latest}"
 
+# The sandbox engine's image (`sandbox` profile): tag 28-dind-rootless, pinned by
+# digest so the engine base cannot float across a pull. Refresh the digest when
+# moving to a newer docker 28.x. The sandbox-docker provider runs its packet-filter
+# helper from this same image (SANDBOX_DOCKER_NETFILTER_IMAGE in x-tai-app-env).
+x-sandbox-engine-image: &sandbox-engine-image docker:28-dind-rootless@sha256:7c3e797187e43738220462658f4586572cbd3bf009f728b21e34d9c5c06ce431
+
 # Runtime env shared by every app process (serve / backend / metrics). Held in
 # one anchor so the three processes can never drift on the connection settings
 # they MUST agree on (the worker bus, the task backend, the metrics multiproc
@@ -184,6 +190,14 @@ x-tai-app-env: &tai-app-env
   #     (mounted into serve+backend below) for the `persistent` tier to survive.
   SANDBOX_DOCKER_HOST: "${SANDBOX_DOCKER_HOST:-}"
   SANDBOX_LOCAL_ROOT: "${SANDBOX_LOCAL_ROOT:-}"
+  # The deployment's own private networks a session on the `internal` tier
+  # reaches: the subnets the top-level `networks:` block fixes for `default` and
+  # `sandbox-ctrl`, comma-separated. They MUST equal those two subnets — change
+  # both places together.
+  TAI_SANDBOX_INTERNAL_CIDRS: "10.231.0.0/24,10.231.1.0/24"
+  # The image the sandbox-docker provider runs its one-shot packet-filter helper
+  # from: the engine's own pinned image, which carries iptables and ip6tables.
+  SANDBOX_DOCKER_NETFILTER_IMAGE: *sandbox-engine-image
 
 services:
   # ---- config-init: hands config/ to the app's user ------------------------
@@ -246,17 +260,8 @@ services:
     # transport is refused at boot unless --stateless-http is set. Bind 0.0.0.0
     # so the published port is reachable from outside the container.
     command: ["serve", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--stateless-http"]
-    # The engine installs its inner-bridge egress firewall a moment AFTER the
-    # daemon starts answering, so the sandbox-docker provider proves that firewall
-    # is in force before the first session after any engine (re)connect and refuses
-    # the session if it cannot. Enabled on the session-creating services (serve,
-    # backend) only — not in the shared x-tai-app-env anchor, since only these two
-    # open sessions. Like every key in this `environment:`, it is deployment-owned
-    # and locked in the admin UI. Has no effect unless a docker sandbox provider is
-    # active (SANDBOX_DOCKER_HOST set).
     environment:
       <<: *tai-app-env
-      SANDBOX_DOCKER_READINESS_PROBE_ENABLED: "1"
       # The monitoring writer's OpenTelemetry export: the collector of the
       # `monitoring` profile, and the processor self-metrics its drop count reads.
       # Unused unless the manifest names a monitoring_module.
@@ -338,17 +343,8 @@ services:
     mem_limit: 1024m
     cpus: 1.5
     command: ["backend", "worker"]
-    # The engine installs its inner-bridge egress firewall a moment AFTER the
-    # daemon starts answering, so the sandbox-docker provider proves that firewall
-    # is in force before the first session after any engine (re)connect and refuses
-    # the session if it cannot. Enabled on the session-creating services (serve,
-    # backend) only — not in the shared x-tai-app-env anchor, since only these two
-    # open sessions. Like every key in this `environment:`, it is deployment-owned
-    # and locked in the admin UI. Has no effect unless a docker sandbox provider is
-    # active (SANDBOX_DOCKER_HOST set).
     environment:
       <<: *tai-app-env
-      SANDBOX_DOCKER_READINESS_PROBE_ENABLED: "1"
       # The monitoring writer's OpenTelemetry export: the collector of the
       # `monitoring` profile, and the processor self-metrics its drop count reads.
       # Unused unless the manifest names a monitoring_module.
@@ -708,36 +704,30 @@ services:
   # ---- sandbox profile: the rootless-dind coding-session engine -------------
   # The sandbox-docker provider's container engine. Off unless `--profile
   # sandbox`. A rootless Docker-in-Docker daemon that runs each agent session as
-  # an INNER container on its own private bridge — NEVER on any compose network.
-  # It is on `sandbox-ctrl` ONLY (not the default network), so the engine cannot
-  # address postgres/redis/minio; serve+backend reach its mTLS control API on
-  # tcp://sandbox-engine:2376 over sandbox-ctrl.
+  # an INNER container on a bridge of the daemon's own — NEVER on any compose
+  # network. The engine is the deployment's own trusted infrastructure and sits
+  # on both `default` and `sandbox-ctrl`: serve+backend reach its mTLS control
+  # API on tcp://sandbox-engine:2376 over sandbox-ctrl, and a session on the
+  # `internal` tier is forwarded through it to the deployment's services.
   #
-  # ISOLATION INVARIANT: a session is an inner container of
-  # this daemon, NAT'd out through the engine's netns for internet egress and
-  # reachable to NOTHING else of the deployment — not serve, backend, the
-  # datastores, nor the control API (it holds no client cert). The network split,
-  # the dind egress firewall (below), and mTLS on the control API ENFORCE this
-  # deny-by-default.
+  # SESSION REACH is the provider's packet filter, not the engine's networks: the
+  # sandbox-docker provider programs the daemon's filter per network tier through
+  # a one-shot helper container run from this same image
+  # (SANDBOX_DOCKER_NETFILTER_IMAGE). A `none` session reaches nothing; an
+  # `internal` session reaches the subnets TAI_SANDBOX_INTERNAL_CIDRS lists; an
+  # `egress` session reaches the internet with every private range dropped, so it
+  # reaches nothing of the deployment. No session reaches the control API: it
+  # holds no client cert.
   #
-  # ENGINE POSTURE — privileged CONTAINER, ROOTLESS daemon, root-installed firewall.
-  # dockerd itself runs ROOTLESS (uid 1000) via rootlesskit, so inner sessions stay
-  # rootless-contained. But rootlesskit must create a nested user namespace and
-  # program the inner bridge (vpnkit tap0 + iptables); in a container that setup
-  # needs `privileged: true` — WITHOUT it rootlesskit cannot mount sysfs or create
-  # tap0 and the daemon never boots (docker's own dind-rootless requirement). So the
-  # CONTAINER is privileged and the ENTRYPOINT starts as root (`user: "0:0"`); the
-  # DAEMON is then dropped back to the rootless user (`su rootless -c
-  # dockerd-entrypoint.sh`). `privileged` makes the CONTAINER privileged; dockerd
-  # inside stays rootless. Privilege does NOT widen what an inner SESSION can reach:
-  # session isolation is enforced by the `sandbox-ctrl` NETWORK SPLIT and the
-  # INNER-BRIDGE EGRESS FIREWALL below, NOT by the container's privilege level.
-  #
-  # Why root for the firewall: the installer programs DOCKER-USER inside dockerd's
-  # rootless netns via `nsenter -n`, which needs CAP_SYS_ADMIN over the rootlesskit
-  # CHILD userns that owns that netns — the rootless user (uid 1000) does NOT have
-  # it. So the firewall runs as root (the root entrypoint), then the daemon drops to
-  # rootless. Only the firewall install is root; dockerd is rootless.
+  # ENGINE POSTURE — privileged CONTAINER, ROOTLESS daemon. The image's own user
+  # and entrypoint run dockerd rootless (uid 1000) via rootlesskit, so inner
+  # sessions stay rootless-contained. rootlesskit must create a nested user
+  # namespace and set up the daemon's network namespace (a tap device +
+  # iptables); in a container that needs `privileged: true` — WITHOUT it
+  # rootlesskit cannot mount sysfs or create its tap device and the daemon never
+  # boots (docker's own dind-rootless requirement). `privileged` makes the
+  # CONTAINER privileged; dockerd inside stays rootless, and a session's reach
+  # stays the provider's filter.
   #
   # HOST PREREQUISITE (unprivileged userns): rootlesskit must create an unprivileged
   # user namespace for the rootless daemon. `privileged: true` clears this on a stock
@@ -755,22 +745,15 @@ services:
   #
   # DURABLE BLOCK STORE (reciprocal dependency): the sandbox engine creates/adopts
   # the persistent tai-sbx-<workspace_key> volumes ON this engine; they are docker
-  # volumes INSIDE this daemon, so they physically live in its /var/lib/docker
-  # tree. Persisting that tree on the tai-sandbox-engine-data named volume is
+  # volumes INSIDE this daemon, so they physically live in its data root — the
+  # rootless daemon's default, /home/rootless/.local/share/docker (the image's
+  # entrypoint passes no --data-root). Persisting that tree on the tai-sandbox-engine-data named volume is
   # what makes the durability="persistent" tier REAL across an engine
   # recycle — the sandbox engine declares the persistent tier, this file owns the
   # block storage it lives on. Ephemeral sessions ride anonymous inner volumes
   # that die with their container (no durable footprint).
-  #
-  # BUILD-TIME RE-VERIFY (STOP-and-surface): confirm the pinned rootless image can
-  # BOTH self-generate the client certs AND program its own inner-bridge firewall on
-  # the target host (the privileged container + root-installed firewall posture in
-  # the block above); if it cannot, stop and surface — the sysbox/gVisor runtime is
-  # the documented hardening path.
   sandbox-engine:
-    # tag 28-dind-rootless, pinned by digest so the engine base cannot float
-    # across a pull. Refresh the digest when moving to a newer docker 28.x.
-    image: docker:28-dind-rootless@sha256:7c3e797187e43738220462658f4586572cbd3bf009f728b21e34d9c5c06ce431
+    image: *sandbox-engine-image
     profiles: ["sandbox"]
     logging: *default-logging
     restart: unless-stopped
@@ -781,16 +764,10 @@ services:
     mem_limit: 2048m
     cpus: 2.0
     # The CONTAINER is privileged so rootlesskit can create the nested userns and
-    # program the inner bridge (sysfs mount + tap0). dockerd still runs ROOTLESS
-    # inside; session isolation is network+firewall enforced (see header block),
-    # so this does not weaken the isolation invariant.
+    # set up the daemon's network namespace (sysfs mount + tap device). dockerd
+    # still runs ROOTLESS inside (see header block).
     privileged: true
-    # Run the ENTRYPOINT as root so the egress-firewall installer can `nsenter -n`
-    # into dockerd's rootless netns (needs CAP_SYS_ADMIN over the rootlesskit child
-    # userns). The daemon itself is dropped back to the rootless user in the
-    # entrypoint (`su rootless -c dockerd-entrypoint.sh`), so dockerd stays ROOTLESS.
-    user: "0:0"
-    # The nested user namespace + inner-bridge iptables need seccomp/apparmor
+    # The nested user namespace + the daemon's iptables need seccomp/apparmor
     # unconfined on the ENGINE container only — the app services keep their posture
     # untouched.
     security_opt:
@@ -802,69 +779,50 @@ services:
       # the three filenames serve+backend consume RO at /certs/client. Byte-for-
       # byte the filenames the sandbox provider defaults to (tls_cert/key/ca_path).
       DOCKER_TLS_CERTDIR: /certs
-    # sandbox-ctrl ONLY — the engine is deliberately off the datastore network.
+    # `default` for an `internal` session's path to the deployment's services;
+    # sandbox-ctrl for the control API serve+backend dial.
     networks:
+      - default
       - sandbox-ctrl
     volumes:
-      # Durable block store: the daemon's /var/lib/docker tree (see header).
-      - tai-sandbox-engine-data:/var/lib/docker
+      # Durable block store: the rootless daemon's data root (see header).
+      - tai-sandbox-engine-data:/home/rootless/.local/share/docker
       # Share ONLY the generated client certs (cert.pem/key.pem/ca.pem) to
       # serve+backend: dind writes them here ($DOCKER_TLS_CERTDIR/client); the CA
       # + server material stays on the engine's own rootfs, never shared. A
       # SESSION never mounts this volume.
       - tai-sandbox-certs:/certs/client
-      # Egress firewall init (§ dind egress firewall), RO. Programmed into the
-      # inner bridge's DOCKER-USER chain once the daemon has initialised, before
-      # the engine reports healthy — deployment-internal ranges + metadata denied,
-      # internet OPEN.
-      - ./sandbox/dind-egress-firewall.sh:/usr/local/bin/dind-egress-firewall.sh:ro
-    # Install the inner-bridge egress firewall as ROOT (this entrypoint runs as
-    # root via `user: "0:0"`; the firewall `nsenter -n`s into dockerd's rootless
-    # netns), then DROP the daemon back to the rootless user via
-    # `su rootless -c dockerd-entrypoint.sh`. The firewall backgrounds itself and
-    # waits for dockerd to create DOCKER-USER, answer on its control API (its init,
-    # docker0 included, complete) and configure its uplink before installing the
-    # full ruleset and writing its ready marker; the healthcheck
-    # gates readiness on that marker, so a session create cannot race a half-built
-    # chain. `exec` inside `su` so signals reach dockerd; DOCKER_TLS_CERTDIR is
-    # re-exported because `su` resets the environment.
-    entrypoint:
-      - sh
-      - -c
-      - |
-        /usr/local/bin/dind-egress-firewall.sh &
-        exec su rootless -c 'DOCKER_TLS_CERTDIR=/certs exec dockerd-entrypoint.sh'
-      - sh
     # Ready when the daemon answers over its TLS socket using the client certs it
-    # generated into /certs/client AND the inner-bridge egress firewall has
-    # installed its full ruleset (the ready marker the installer writes last).
-    # Gating readiness on the marker keeps a session from being created against a
-    # half-built chain: the session-creating services serve and backend gate their
-    # start on this healthcheck via an optional `depends_on: sandbox-engine`
-    # (condition: service_healthy, required: false — dropped in the base profile
-    # that has no engine), and `--wait` gates likewise, so neither sees a healthy
-    # engine until the own-subnet ACCEPTs and the private-range DROPs are both in
-    # place. Generous start_period covers first-boot cert generation.
+    # generated into /certs/client. The session-creating services serve and
+    # backend gate their start on this healthcheck via an optional `depends_on:
+    # sandbox-engine` (condition: service_healthy, required: false — dropped in
+    # the base profile that has no engine), and `--wait` gates likewise. Generous
+    # start_period covers first-boot cert generation.
     healthcheck:
       test:
         - "CMD-SHELL"
-        - "docker --tlsverify --tlscacert /certs/client/ca.pem --tlscert /certs/client/cert.pem --tlskey /certs/client/key.pem -H tcp://127.0.0.1:2376 info >/dev/null 2>&1 && test -f /tmp/dind-egress-firewall.ready"
+        - "docker --tlsverify --tlscacert /certs/client/ca.pem --tlscert /certs/client/cert.pem --tlskey /certs/client/key.pem -H tcp://127.0.0.1:2376 info >/dev/null 2>&1"
       interval: 10s
       timeout: 10s
       retries: 30
       start_period: 60s
 
-# The default datastore network, now declared EXPLICITLY so the sandbox control
-# network can sit alongside it. Services with no `networks:` key still ride
-# `default` (postgres/redis/metrics/minio/rabbitmq/db-migrate/config-init).
+# The deployment's networks, each on a fixed private subnet: the app env's
+# TAI_SANDBOX_INTERNAL_CIDRS lists `default`'s and `sandbox-ctrl`'s, the ranges
+# an `internal` sandbox session reaches — change a subnet here and there
+# together. Services with no `networks:` key ride `default`
+# (postgres/redis/metrics/minio/rabbitmq/db-migrate/config-init).
 networks:
   default:
-  # Server-side sandbox control path (§ sandbox-ctrl): ONLY
-  # serve, backend, and sandbox-engine. Splits the engine control API off the
-  # datastore network — the engine cannot address postgres/redis/minio, and a
-  # session (an inner container of the daemon, never on any compose network)
-  # reaches nothing of the deployment. NEVER place a datastore on this network.
+    ipam:
+      config:
+        - subnet: 10.231.0.0/24
+  # Sandbox control path (§ sandbox-ctrl): ONLY serve, backend and
+  # sandbox-engine. serve+backend reach the engine's mTLS control API over it.
   sandbox-ctrl:
+    ipam:
+      config:
+        - subnet: 10.231.1.0/24
   # Monitoring path (§ monitoring): ONLY serve, backend and otel-collector of
   # this stack. A monitoring backend run as its own compose project joins it as an
   # external network (compose/langfuse/ attaches langfuse-web, reached at
@@ -895,7 +853,7 @@ volumes:
   tai-rabbitmq-data:
   # The OpenTelemetry collector's durable sending queue (monitoring profile).
   tai-otel-collector-queue:
-  # Sandbox durable block store: the rootless-dind daemon's /var/lib/docker tree,
+  # Sandbox durable block store: the rootless-dind daemon's data root,
   # where the sandbox engine's persistent tai-sbx-<workspace_key> inner volumes live — makes
   # durability="persistent" survive an engine recycle (the reciprocal dependency
   # stated on the sandbox-engine service).
