@@ -192,7 +192,7 @@ x-tai-app-env: &tai-app-env
   SANDBOX_LOCAL_ROOT: "${SANDBOX_LOCAL_ROOT:-}"
   # The deployment's own private networks a session on the `internal` tier
   # reaches: the subnets `.env` sets for `default` and `sandbox-ctrl`.
-  TAI_SANDBOX_INTERNAL_CIDRS: "${TAI_DEFAULT_NETWORK_SUBNET:?set TAI_DEFAULT_NETWORK_SUBNET in .env, then run docker compose down before up: Compose applies a subnet only to a network it creates},${TAI_SANDBOX_CTRL_NETWORK_SUBNET:?set TAI_SANDBOX_CTRL_NETWORK_SUBNET in .env, then run docker compose down before up: Compose applies a subnet only to a network it creates}"
+  TAI_SANDBOX_INTERNAL_CIDRS: "${TAI_DEFAULT_NETWORK_SUBNET:?set TAI_DEFAULT_NETWORK_SUBNET in .env, then run docker compose --profile celery --profile minio --profile monitoring --profile sandbox down before up: Compose applies a subnet only to a network it creates},${TAI_SANDBOX_CTRL_NETWORK_SUBNET:?set TAI_SANDBOX_CTRL_NETWORK_SUBNET in .env, then run docker compose --profile celery --profile minio --profile monitoring --profile sandbox down before up: Compose applies a subnet only to a network it creates}"
   # The image the sandbox-docker provider runs its one-shot packet-filter helper
   # from: the engine's own pinned image, which carries iptables and ip6tables.
   SANDBOX_DOCKER_NETFILTER_IMAGE: *sandbox-engine-image
@@ -816,13 +816,13 @@ networks:
   default:
     ipam:
       config:
-        - subnet: "${TAI_DEFAULT_NETWORK_SUBNET:?set TAI_DEFAULT_NETWORK_SUBNET in .env, then run docker compose down before up: Compose applies a subnet only to a network it creates}"
+        - subnet: "${TAI_DEFAULT_NETWORK_SUBNET:?set TAI_DEFAULT_NETWORK_SUBNET in .env, then run docker compose --profile celery --profile minio --profile monitoring --profile sandbox down before up: Compose applies a subnet only to a network it creates}"
   # Sandbox control path (§ sandbox-ctrl): ONLY serve, backend and
   # sandbox-engine. serve+backend reach the engine's mTLS control API over it.
   sandbox-ctrl:
     ipam:
       config:
-        - subnet: "${TAI_SANDBOX_CTRL_NETWORK_SUBNET:?set TAI_SANDBOX_CTRL_NETWORK_SUBNET in .env, then run docker compose down before up: Compose applies a subnet only to a network it creates}"
+        - subnet: "${TAI_SANDBOX_CTRL_NETWORK_SUBNET:?set TAI_SANDBOX_CTRL_NETWORK_SUBNET in .env, then run docker compose --profile celery --profile minio --profile monitoring --profile sandbox down before up: Compose applies a subnet only to a network it creates}"
   # Monitoring path (§ monitoring): ONLY serve, backend and otel-collector of
   # this stack. A monitoring backend run as its own compose project joins it as an
   # external network (compose/langfuse/ attaches langfuse-web, reached at

@@ -324,8 +324,14 @@ the snapshot and re-running the older image, not by reversing the schema.
 
 A network's subnet changes only when Compose creates the network: when the
 `.env` subnet keys (`TAI_DEFAULT_NETWORK_SUBNET`, `TAI_SANDBOX_CTRL_NETWORK_SUBNET`)
-are first set or changed, run `docker compose down` (volumes are kept) before
-step 1's `up -d`, so the networks are recreated on them.
+are first set or changed, set them in `.env`, then, before step 1's `up -d`,
+remove the stack in `compose/` with every profile enabled (volumes are kept), so
+the networks are recreated on them. A plain `docker compose down` leaves a
+profile's containers running and the networks they sit on in place.
+
+```sh
+docker compose --profile celery --profile minio --profile monitoring --profile sandbox down
+```
 
 ```sh
 cd compose
