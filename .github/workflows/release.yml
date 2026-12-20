@@ -24,10 +24,6 @@ env:
       "sandbox-claude-code": {
         "ghcr": "ghcr.io/tai42ai/tai-sandbox-claude-code",
         "hub": "docker.io/tai42/tai-sandbox-claude-code"
-      },
-      "sandbox-exec": {
-        "ghcr": "ghcr.io/tai42ai/tai-sandbox-exec",
-        "hub": "docker.io/tai42/tai-sandbox-exec"
       }
     }
 
@@ -56,7 +52,7 @@ jobs:
         run: python3 scripts/check_e2e_ref.py --suite-repo "$SUITE_REPO_URL"
 
   # Per-arch build on native runners (NOT QEMU), fanned out over the image list:
-  # the platform image plus the two pinned session images. Each leg builds its
+  # the platform image plus the pinned session image. Each leg builds its
   # image, scans it, and — only if the scan passes — pushes it to GHCR BY DIGEST
   # (no tag). The platform leg also runs the e2e gate between the scan and the
   # push: the scanned image boots through the shipped compose bundle and the
@@ -66,8 +62,8 @@ jobs:
   # lists from these digests. A bare matrix push to a shared tag would overwrite the tag with a
   # single-arch image, hence split-and-merge.
   #
-  # The session images are self-contained (base + pip install / base-only), so
-  # they build from their own context with NO SOURCE/STUDIO_REF/E2E_REF
+  # The session image is self-contained (base + pip install), so it builds
+  # from its own context with NO SOURCE/STUDIO_REF/E2E_REF
   # build-args; only the platform image carries them.
   build:
     needs: alignment
@@ -82,10 +78,6 @@ jobs:
           - key: sandbox-claude-code
             context: docker/sandbox-images/claude-code
             file: docker/sandbox-images/claude-code/Dockerfile
-            platform_build_args: false
-          - key: sandbox-exec
-            context: docker/sandbox-images/exec
-            file: docker/sandbox-images/exec/Dockerfile
             platform_build_args: false
         arch: [amd64, arm64]
         include:
@@ -128,7 +120,7 @@ jobs:
       # Every image consumes SECURITY_UPDATES_EPOCH (it busts the security-update
       # layer's cache so the scanned-and-pushed image always carries the latest
       # Debian uploads); only the platform image also consumes
-      # SOURCE/VERSION/STUDIO_REF/E2E_REF, the session images build from base + pip
+      # SOURCE/VERSION/STUDIO_REF/E2E_REF, the session image builds from base + pip
       # install. Assemble the build-args once so the two build steps below stay
       # identical across the image list — the shared value also keeps the scanned
       # bits and the pushed bits the same layer.
@@ -155,7 +147,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       # Build to the local daemon first so trivy can scan the exact bits BEFORE
       # any push. The gha cache makes the subsequent push build near-free. Cache
-      # scope is per image+arch so the three images never share a cache key.
+      # scope is per image+arch so no two images share a cache key.
       - name: Build for scan (load)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -293,7 +285,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [platform, sandbox-claude-code, sandbox-exec]
+        image: [platform, sandbox-claude-code]
     permissions:
       contents: read
       packages: write # push manifest lists + signatures to GHCR
@@ -378,7 +370,7 @@ jobs:
             cosign sign --yes "${ref}"
           done <<< "${SIGN_REFS}"
 
-  # Mirror the two session images' manifest lists to Oracle Cloud's registry
+  # Mirror the session image's manifest list to Oracle Cloud's registry
   # (OCIR) when the repository sets the OCIR_IMAGE_PREFIX variable
   # (`<region>.ocir.io/<namespace>/<path>`): the same digest under the same
   # tags as Docker Hub, cosign-keyless-signed in OCIR. The OCIR login is
@@ -395,7 +387,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [sandbox-claude-code, sandbox-exec]
+        image: [sandbox-claude-code]
     permissions:
       contents: read
       packages: read # read the released manifest list from GHCR

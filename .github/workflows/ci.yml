@@ -117,8 +117,8 @@ jobs:
           skip_after_successful_duplicate: 'true'
           do_not_skip: '["pull_request", "workflow_dispatch", "schedule"]'
 
-  # Dockerfile lint. Covers the release image AND the session images
-  # (sandbox-images/claude-code, sandbox-images/exec) — every shipped Dockerfile is
+  # Dockerfile lint. Covers the release image AND the session image
+  # (sandbox-images/claude-code) — every shipped Dockerfile is
   # gated. The release Dockerfile uses the docker/dockerfile:1.7-labs frontend
   # (COPY --exclude); hadolint must be new enough to parse that flag — v3.1.0's
   # hadolint (2.12.0) rejects it as an invalid flag, v3.3.0's (2.13.x) parses it.
@@ -133,7 +133,6 @@ jobs:
         dockerfile:
           - docker/Dockerfile
           - docker/sandbox-images/claude-code/Dockerfile
-          - docker/sandbox-images/exec/Dockerfile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0

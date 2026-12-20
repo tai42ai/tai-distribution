@@ -32,11 +32,6 @@ jobs:
             short-description: >-
               tai42 Claude Code sandbox session image: claude-agent-sdk, its
               claude CLI, git, curl, node and npm.
-          - repository: tai42/tai-sandbox-exec
-            readme: docker/sandbox-images/exec/DOCKERHUB-OVERVIEW.md
-            short-description: >-
-              tai42 lean sandbox session image: sh, python3, and coreutils,
-              nothing else.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Sync the overview to Docker Hub
