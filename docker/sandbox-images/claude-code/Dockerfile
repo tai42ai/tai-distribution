@@ -62,8 +62,7 @@ RUN claude --version \
 
 # /workspace owned by uid 1000 so a fresh named volume mounted here seeds
 # uid-1000-writable: it is the session's workspace root, which the session
-# writes (the engine's own files live under $HOME/.tai42, never here); without
-# this the first turn fails EACCES.
+# writes; without this the first turn fails EACCES.
 RUN mkdir -p /workspace && chown 1000:1000 /workspace
 
 WORKDIR /workspace
