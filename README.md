@@ -322,6 +322,11 @@ upgrading (a managed Postgres point-in-time-recovery restore point, or a
 `pg_dump` of the compose volume) so a bad upgrade is recoverable by restoring
 the snapshot and re-running the older image, not by reversing the schema.
 
+A network's subnet changes only when Compose creates the network: when the
+`.env` subnet keys (`TAI_DEFAULT_NETWORK_SUBNET`, `TAI_SANDBOX_CTRL_NETWORK_SUBNET`)
+are first set or changed, run `docker compose down` (volumes are kept) before
+step 1's `up -d`, so the networks are recreated on them.
+
 ```sh
 cd compose
 # 1. Pull the new tag and recreate the containers. `up -d` runs the one-shot
