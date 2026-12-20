@@ -27,7 +27,7 @@ The fastest full-stack path is the [Compose bundle](https://docs.tai42.ai/self-h
 $ git clone https://github.com/tai42ai/tai-distribution
 $ cd tai-distribution/compose
 $ cp .env.example .env   # set POSTGRES_PASSWORD, pin TAI_VERSION
-$ mkdir -p config && cp manifest.example.yml config/manifest.yml && touch config/.env
+$ mkdir -p config && cp manifest.example.yml config/manifest.yml && cp app.env.example config/.env
 $ docker compose up -d
 ```
 

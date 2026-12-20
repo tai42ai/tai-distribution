@@ -7,7 +7,7 @@
 #     cp .env.example .env                       # fill in POSTGRES_PASSWORD etc.
 #     mkdir -p config
 #     cp manifest.example.yml config/manifest.yml
-#     touch config/.env                          # app-side env; see .env.example
+#     cp app.env.example config/.env             # the app's starting settings
 #     docker compose up -d
 #
 # `.env` (this directory) holds the deployment's secrets/knobs; Compose reads it
