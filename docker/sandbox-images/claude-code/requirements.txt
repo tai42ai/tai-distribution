@@ -1,7 +1,7 @@
 # Single source of the claude-agent-sdk pin in this image. It equals the
 # claude_code session kind's pin: the engine refuses to start on another SDK.
-# mcp is pinned beside it, at the release that SDK runs with. The wheel bundles the real
-# Claude Code CLI (`claude` binary). Multi-arch manylinux wheels
-# (aarch64 + x86_64), Python 3.10+.
+# mcp is pinned beside it within the 1.x major the engine's bridge server is
+# written for. The wheel bundles the real Claude Code CLI (`claude` binary).
+# Multi-arch manylinux wheels (aarch64 + x86_64), Python 3.10+.
 claude-agent-sdk==0.2.187
 mcp==1.30.0

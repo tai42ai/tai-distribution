@@ -1,6 +1,6 @@
 # tai-sandbox-claude-code
 
-The Claude Code session image of the [tai42 platform](https://github.com/tai42ai/tai42): the runtime the `claude_code` agent runs in when it works inside a sandbox session. It carries `python`, `git`, `curl`, `node` and `npm`, the `claude-agent-sdk` wheel with `mcp` beside it, and the `claude` CLI that wheel bundles, on a non-root user whose home is `/home/sandbox`, with `/workspace` as the working directory. Nothing else: no platform code, no credentials.
+The Claude Code session image of the [tai42 platform](https://github.com/tai42ai/tai42): the runtime the `claude_code` agent runs in when it works inside a sandbox session. It carries `python`, `git`, `curl`, `node` and `npm`, the `claude-agent-sdk` wheel with `mcp` beside it, and the `claude` CLI that wheel bundles, on a non-root user whose home is `/home/sandbox`, with `/workspace` as the working directory. It holds no platform code and no credentials.
 
 - **Docs:** [docs.tai42.ai/operate/sandbox](https://docs.tai42.ai/operate/sandbox)
 - **Distribution (Dockerfile, release CI):** [tai42ai/tai-distribution](https://github.com/tai42ai/tai-distribution)

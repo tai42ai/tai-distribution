@@ -1,8 +1,8 @@
 # Claude session image — carries the claude-agent-sdk, its bundled real
 # `claude` CLI, and the git, curl, Node.js and npm the CLI's own features assume,
 # and NOTHING consumer-specific: NO engine code (written into the user's home at
-# every session start), NO credentials. One published digest stays
-# plugin-version-agnostic and serves every plugin version. Consumed BY DIGEST
+# every session start), NO credentials. One published digest serves every
+# plugin version that pins the same SDK. Consumed BY DIGEST
 # (…@sha256:…), cosign-signed at publish.
 FROM python:3.13-slim
 
