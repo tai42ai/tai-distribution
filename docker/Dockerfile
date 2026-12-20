@@ -99,10 +99,10 @@ FROM studio-${SOURCE} AS studio
 
 # ---------------------------------------------------------------------------
 # venv build — installs the minimal core plugin set into /opt/tai/venv: the
-# platform core, the agents layer, and the baked reference providers (local
-# storage, arq backend, redis identity, both sandbox providers). Every other
-# channel, config provider, storage, backend, connector, verifier, and tool is
-# installed at runtime via the marketplace or baked into a derived image.
+# platform core and the baked reference providers (local storage, arq backend,
+# redis identity, both sandbox providers). Every other channel, config provider,
+# storage, backend, connector, verifier, and tool is installed at runtime via
+# the marketplace or baked into a derived image.
 # Splits on SOURCE for the same reason as studio: venv-local COPYs the tai42/
 # monorepo member trees and installs from them; venv-pypi installs pinned wheels
 # and never references the siblings context (which does not exist on CI).
@@ -135,7 +135,6 @@ COPY --from=siblings --exclude=.git --exclude=.venv --exclude=**/__pycache__ --e
 COPY --from=siblings --exclude=.git --exclude=.venv --exclude=**/__pycache__ --exclude=.env --exclude=**/.env --exclude=.env.* --exclude=**/.env.* --exclude=build --exclude=dist --exclude=**/*.egg-info tai42/plugins/toolbox/        /src/toolbox/
 COPY --from=siblings --exclude=.git --exclude=.venv --exclude=**/__pycache__ --exclude=.env --exclude=**/.env --exclude=.env.* --exclude=**/.env.* --exclude=build --exclude=dist --exclude=**/*.egg-info tai42/core/cli/               /src/cli/
 COPY --from=siblings --exclude=.git --exclude=.venv --exclude=**/__pycache__ --exclude=.env --exclude=**/.env --exclude=.env.* --exclude=**/.env.* --exclude=build --exclude=dist --exclude=**/*.egg-info tai42/core/skeleton/          /src/skeleton/
-COPY --from=siblings --exclude=.git --exclude=.venv --exclude=**/__pycache__ --exclude=.env --exclude=**/.env --exclude=.env.* --exclude=**/.env.* --exclude=build --exclude=dist --exclude=**/*.egg-info tai42/plugins/agents/         /src/agents/
 COPY --from=siblings --exclude=.git --exclude=.venv --exclude=**/__pycache__ --exclude=.env --exclude=**/.env --exclude=.env.* --exclude=**/.env.* --exclude=build --exclude=dist --exclude=**/*.egg-info tai42/plugins/storage-local/   /src/storage-local/
 COPY --from=siblings --exclude=.git --exclude=.venv --exclude=**/__pycache__ --exclude=.env --exclude=**/.env --exclude=.env.* --exclude=**/.env.* --exclude=build --exclude=dist --exclude=**/*.egg-info tai42/plugins/backend-arq/     /src/backend-arq/
 COPY --from=siblings --exclude=.git --exclude=.venv --exclude=**/__pycache__ --exclude=.env --exclude=**/.env --exclude=.env.* --exclude=**/.env.* --exclude=build --exclude=dist --exclude=**/*.egg-info tai42/plugins/identity-redis/  /src/identity-redis/
@@ -164,7 +163,6 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       "/src/toolbox[http,classifier]" \
       /src/cli \
       "/src/skeleton[toolbox,files]" \
-      /src/agents \
       /src/storage-local \
       /src/backend-arq \
       /src/identity-redis \

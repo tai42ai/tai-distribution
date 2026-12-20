@@ -603,7 +603,7 @@ jobs:
               docker compose -f "${f}" --profile "${p}" config -q
             done < <(docker compose -f "${f}" config --profiles)
           done
-      # The agents checkpoint and store default to the stack's shared Redis and need its
+      # The conversation checkpoint and store default to the stack's shared Redis and need its
       # JSON and search commands. Start the bundle's own `redis` service alone and prove
       # it answers both: `FT._LIST` must succeed and `JSON.SET` must reply OK. `-e` makes
       # redis-cli exit non-zero on an error reply such as `unknown command`; without it

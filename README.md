@@ -10,11 +10,11 @@ pins every first-party `tai42-*` package.
 ## Image
 
 `docker.io/tai42/tai` (primary) · `ghcr.io/tai42ai/tai` (mirror) — one
-minimal-core, multi-arch (amd64 + arm64) image. It ships the platform core, the
-agents layer, and the baked reference providers — local storage, the arq task
-backend, redis identity, and both sandbox providers — and bakes the built
-tai-studio SPA, so a single image runs every deployment role. What activates at
-boot is decided by your manifest and environment.
+minimal-core, multi-arch (amd64 + arm64) image. It ships the platform core and
+the baked reference providers — local storage, the arq task backend, redis
+identity, and both sandbox providers — and bakes the built tai-studio SPA, so a
+single image runs every deployment role. What activates at boot is decided by
+your manifest and environment.
 
 Every other plugin (the channels, the S3/GitHub storages, the celery/rq
 backends, the connectors, the webhook verifiers, monitoring, accounts, and the
@@ -516,7 +516,7 @@ edit from the UI must therefore not be set in the compose file.
 
 Some settings cannot change in-process: each declares that a change needs a
 fresh process (its `recycle` reload class, for example
-`TAI_AGENTS_CLAUDE_CRASH_RESUME` or a plugin field declared `"reload": "recycle"`).
+`JQ_COMPILED_CACHE_SOURCE_BYTES` or a plugin field declared `"reload": "recycle"`).
 The bus URLs and the config mode are never saved through the app at all: in this
 bundle the compose file sets them, so they change only by editing it and
 recreating the containers. A saved change that touches a recycle-class setting
