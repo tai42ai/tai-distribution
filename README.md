@@ -330,7 +330,7 @@ the networks are recreated on them. A plain `docker compose down` leaves a
 profile's containers running and the networks they sit on in place.
 
 ```sh
-docker compose --profile celery --profile minio --profile monitoring --profile sandbox down
+COMPOSE_PROFILES="$(docker compose config --profiles | paste -sd, -)" docker compose down
 ```
 
 ```sh
