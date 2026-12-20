@@ -224,11 +224,11 @@ picks **exactly one** of two mutually exclusive modes:
   mounted into serve+backend) for a persistent workspace to survive a restart or node
   move.
   Running the coding agent in host mode is an **operator prerequisite**: the
-  operator installs the coding runtime on the host — the `claude-agent-sdk` wheel,
-  which bundles the Claude Code CLI (no separate Node.js) — at the **same pinned
-  SDK version** the session image carries (below); a version mismatch is a hard
-  stop, never an improvised substitute. The base server image deliberately omits
-  it to stay lean.
+  operator installs the coding runtime into the `python3` on the host's `PATH` —
+  the `claude-agent-sdk` wheel, which bundles the Claude Code CLI, at the **same
+  pinned SDK version** the session image carries (below), with `mcp==1.30.0`
+  beside it; the agent refuses to start on any other SDK version. The base server
+  image deliberately omits it to stay lean.
 
 **Session ledger (both modes).** The sandbox keeps one ledger of its sessions on
 Redis, read by every worker: `TAI_SANDBOX_REDIS_URL`, or the shared
@@ -266,7 +266,7 @@ cosign-keyless-signed:
 
 | Image | Carries | Wired by |
 |---|---|---|
-| `docker.io/tai42/tai-sandbox-claude-code` (mirror `ghcr.io/tai42ai/tai-sandbox-claude-code`) | `claude-agent-sdk` + its bundled `claude` CLI (no runner code, no credentials) | `TAI_AGENTS_CLAUDE_SESSION_IMAGE` |
+| `docker.io/tai42/tai-sandbox-claude-code` (mirror `ghcr.io/tai42ai/tai-sandbox-claude-code`) | `claude-agent-sdk` + its bundled `claude` CLI, `mcp`, `git`, `curl`, `node` and `npm` (no engine code, no credentials) | `TAI_AGENTS_CLAUDE_BASE_IMAGE` |
 | `docker.io/tai42/tai-sandbox-exec` (mirror `ghcr.io/tai42ai/tai-sandbox-exec`) | lean `sh` + `python3` + coreutils only (no SDK, no runner code, no credentials) | the `langchain_deep_agent` group's own `session_image` setting |
 
 The release lane also publishes both session images to Oracle Cloud's registry
@@ -282,18 +282,22 @@ verification:
 
 ```sh
 # In config/.env (or saved from the admin UI) — pin the exact digest, not a moving tag:
-TAI_AGENTS_CLAUDE_SESSION_IMAGE=docker.io/tai42/tai-sandbox-claude-code@sha256:<digest>
+TAI_AGENTS_CLAUDE_BASE_IMAGE=docker.io/tai42/tai-sandbox-claude-code@sha256:<digest>
 ```
 
-The claude session image carries the SDK and its bundled `claude` binary and
-**nothing consumer-specific**: no runner code (the adapter materializes the
-runner payload per turn under `/workspace/.runner`, so one published digest stays
-plugin-version-agnostic) and no credentials — the chosen operator credential
-(`TAI_AGENTS_CLAUDE_API_KEY` **or** `TAI_AGENTS_CLAUDE_OAUTH_TOKEN`, exactly one)
-is injected into the session at runtime, never baked. The **SDK pin has a single
-source**: `docker/sandbox-images/claude-code/requirements.txt`. The server-side
-plugin pins the SDK to the same version, and host mode installs that same
-version on the host.
+The claude session image carries the SDK with `mcp` beside it, the SDK's bundled
+`claude` binary, and `git`, `curl`, `node` and `npm` from the base's Debian
+release, on the non-root user `sandbox` whose home is `/home/sandbox`, and
+**nothing consumer-specific**: no engine code (the agent writes its engine into
+the session's home at every start, so one published digest serves every plugin
+version that pins the same SDK) and no credentials — the model credential is
+placed in the session's home before every turn, never baked: the person's
+connection when they have one, else the deployment's credential, the one setting
+`TAI_AGENTS_CLAUDE_DEPLOYMENT_CREDENTIAL` (an object `{way, fields}`). In this
+repository the **SDK pin has one source**:
+`docker/sandbox-images/claude-code/requirements.txt`. The server-side plugin pins
+the SDK to the same version and refuses to start its engine on any other, and
+host mode installs that same version on the host.
 
 ## Upgrading
 
