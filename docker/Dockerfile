@@ -248,7 +248,7 @@ RUN echo "security-updates epoch: ${SECURITY_UPDATES_EPOCH}" \
  && apt-get upgrade -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*
 
-# The Postgres checkpoint/store backend (the kit's langgraph-checkpoint-postgres
+# The Postgres checkpoint backend (the kit's langgraph-checkpoint-postgres
 # extra) talks to Postgres through psycopg, whose pure-Python build loads the
 # libpq client library at runtime from the system. The slim base does not carry
 # it, so install the runtime library (not the -dev headers) in its own cached

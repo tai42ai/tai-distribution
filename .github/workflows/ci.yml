@@ -268,7 +268,7 @@ jobs:
           import tai42_toolbox.tools.classify
           print("request and classify tool modules import")
           '
-      # The image ships the Postgres checkpoint/store backend ready for a
+      # The image ships the Postgres checkpoint backend ready for a
       # deployment to select, so its module must import on the built image: the
       # langgraph-checkpoint-postgres wheels (the kit's extra) and the libpq
       # client library psycopg loads at runtime must both be present. psycopg's
@@ -615,7 +615,7 @@ jobs:
               docker compose -f "${f}" --profile "${p}" config -q
             done < <(docker compose -f "${f}" config --profiles)
           done
-      # The conversation checkpoint and store default to the stack's shared Redis and need its
+      # The conversation checkpoint defaults to the stack's shared Redis and needs its
       # JSON and search commands. Start the bundle's own `redis` service alone and prove
       # it answers both: `FT._LIST` must succeed and `JSON.SET` must reply OK. `-e` makes
       # redis-cli exit non-zero on an error reply such as `unknown command`; without it
