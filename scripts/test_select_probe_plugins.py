@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import urllib.error
 
 import pytest
 import select_probe_plugins as sel
@@ -187,6 +188,51 @@ def test_fetch_catalog_no_releases_raises():
 
 
 # --- CLI ----------------------------------------------------------------------
+
+
+def _failing_opener(errors, payload):
+    """Raise each of `errors` in turn, then serve `payload`; `calls` counts the requests."""
+    calls = []
+
+    def opener(url, timeout=None):
+        calls.append(url)
+        if len(calls) <= len(errors):
+            raise errors[len(calls) - 1]
+        return io.BytesIO(json.dumps(payload).encode())
+
+    return opener, calls
+
+
+def _http_error(code):
+    return urllib.error.HTTPError("u", code, "status", None, None)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [urllib.error.URLError("handshake timed out"), TimeoutError("read"), _http_error(503)],
+)
+def test_get_json_retries_a_transient_failure(error, monkeypatch, capsys):
+    monkeypatch.setattr(sel.time, "sleep", lambda seconds: None)
+    opener, calls = _failing_opener([error, error], {"ok": True})
+    assert sel._get_json("u", opener) == {"ok": True}
+    assert len(calls) == 3
+    assert "could not fetch u" in capsys.readouterr().err
+
+
+def test_get_json_raises_when_every_attempt_fails(monkeypatch):
+    monkeypatch.setattr(sel.time, "sleep", lambda seconds: None)
+    errors = [urllib.error.URLError("handshake timed out")] * sel._FETCH_ATTEMPTS
+    opener, calls = _failing_opener(errors, {})
+    with pytest.raises(sel.ProbeError, match="could not fetch u"):
+        sel._get_json("u", opener)
+    assert len(calls) == sel._FETCH_ATTEMPTS
+
+
+def test_get_json_raises_a_client_error_at_once():
+    opener, calls = _failing_opener([_http_error(404)], {})
+    with pytest.raises(sel.ProbeError, match="could not fetch u"):
+        sel._get_json("u", opener)
+    assert len(calls) == 1
 
 
 def test_main_prints_github_output_lines(tmp_path, capsys, monkeypatch):

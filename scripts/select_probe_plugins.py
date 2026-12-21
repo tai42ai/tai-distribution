@@ -36,6 +36,7 @@ import argparse
 import json
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -48,6 +49,8 @@ from packaging.version import InvalidVersion, Version
 import derive_constraints
 
 _PYPI = "https://pypi.org/pypi"
+_FETCH_ATTEMPTS = 5
+_FETCH_RETRY_SECONDS = 5
 _CONTRACT = "tai42-contract"
 _KIT = "tai42-kit"
 _CORE = (_CONTRACT, _KIT)
@@ -157,12 +160,28 @@ def select_probe_versions(
     return accept_str, refuse_str
 
 
+def _is_transient(exc: Exception) -> bool:
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code == 429 or exc.code >= 500
+    return isinstance(exc, OSError)
+
+
 def _get_json(url: str, opener: Callable) -> dict:
-    try:
-        with opener(url, timeout=30) as response:
-            return json.load(response)
-    except (urllib.error.URLError, OSError, json.JSONDecodeError) as exc:
-        raise ProbeError(f"could not fetch {url}: {exc}") from exc
+    """Fetch a JSON document, retrying a network failure, a 429 and a 5xx answer."""
+    attempt = 1
+    while True:
+        try:
+            with opener(url, timeout=30) as response:
+                return json.load(response)
+        except (OSError, json.JSONDecodeError) as exc:
+            if attempt == _FETCH_ATTEMPTS or not _is_transient(exc):
+                raise ProbeError(f"could not fetch {url}: {exc}") from exc
+            print(
+                f"could not fetch {url} (attempt {attempt} of {_FETCH_ATTEMPTS}): {exc}",
+                file=sys.stderr,
+            )
+        attempt += 1
+        time.sleep(_FETCH_RETRY_SECONDS)
 
 
 def fetch_catalog(
