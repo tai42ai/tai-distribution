@@ -32,7 +32,7 @@ RUN echo "security-updates epoch: ${SECURITY_UPDATES_EPOCH}" \
 # among them) at the version the base bundles, which can sit behind a published
 # fix the vulnerability gate refuses; hold pip at the release whose vendored
 # copies are current, the same floor the platform image's venv carries.
-RUN python -m pip install --no-cache-dir --upgrade "pip>=26.2.2"
+RUN python -m pip install --no-cache-dir --upgrade "pip>=26.3"
 
 # Non-root runtime user (uid 1000). The session never needs root.
 RUN groupadd --gid 1000 sandbox \

@@ -172,7 +172,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       /src/sandbox-local \
       "msgpack>=1.2.3" \
       "setuptools>=78.1.1" \
-      "pip>=26.2.2" \
+      "pip>=26.3" \
       "multidict<7" \
       "python-dateutil<3"
 
@@ -217,7 +217,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
           -r /tmp/pypi-requirements.txt \
           "msgpack>=1.2.3" \
           "setuptools>=78.1.1" \
-          "pip>=26.2.2" \
+          "pip>=26.3" \
           "multidict<7" \
           "python-dateutil<3"; then \
         exit 0; \
