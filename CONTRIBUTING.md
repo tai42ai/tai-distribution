@@ -34,11 +34,11 @@ pins every first-party `tai42-*` package.
 
 Plugin ACTIVATION never happens here — it is client-side configuration
 (`manifest.yml` + env). New plugins are not baked into the image either: the
-image is **minimal-core** (the platform packages, the agents plugin, and one
-reference provider per infrastructure kind), and every other plugin publishes to PyPI and registers in
-the marketplace catalog, then joins a deployment at runtime (a marketplace
-install) or in a derived image. So this repo changes only when the shipped
-packaging itself changes:
+image is **minimal-core** (the platform packages, the agents plugin, and the
+baked reference providers), and every other plugin publishes to PyPI and
+registers in the marketplace catalog, then joins a deployment at runtime (a
+marketplace install) or in a derived image. So this repo changes only when the
+shipped packaging itself changes:
 
 - **A new plugin of any kind (first- or third-party, including backends):** no
   change here. It publishes to PyPI + the marketplace catalog; a deployment adds
@@ -46,10 +46,9 @@ packaging itself changes:
   package into the venv — see the README's derived-image recipe — with
   `backend_module` / `lifecycle_modules` pointed at it in the manifest) or a
   marketplace install, and runs any extra service it needs itself.
-- **A change to the minimal core itself** (a platform package, or the one
-  reference provider per infrastructure kind the image bakes): the matching
-  entry in `docker/Dockerfile`'s install list and `docker/pypi-requirements.txt`,
-  kept as one roster.
+- **A change to the minimal core itself** (a platform package, the agents plugin,
+  or a baked reference provider): the matching entry in `docker/Dockerfile`'s
+  install list and `docker/pypi-requirements.txt`, kept as one roster.
 - **A NEW companion infrastructure service a plugin needs** (e.g. a broker type
   the stack doesn't already ship): one opt-in compose profile for that service.
   The default stack never changes.
