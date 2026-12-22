@@ -99,7 +99,7 @@ FROM studio-${SOURCE} AS studio
 
 # ---------------------------------------------------------------------------
 # venv build — installs the minimal core plugin set into /opt/tai/venv: the
-# platform core, the agents layer, and the baked reference providers (local
+# platform core, the agents plugin, and the baked reference providers (local
 # storage, arq backend, redis identity, both sandbox providers). Every other
 # channel, config provider, storage, backend, connector, verifier, and tool is
 # installed at runtime via the marketplace or baked into a derived image.
