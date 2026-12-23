@@ -322,6 +322,29 @@ upgrading (a managed Postgres point-in-time-recovery restore point, or a
 `pg_dump` of the compose volume) so a bad upgrade is recoverable by restoring
 the snapshot and re-running the older image, not by reversing the schema.
 
+**When the release notes ask for empty databases.** The three steps below upgrade a deployment in
+place. A release whose notes say it needs empty databases is set up from scratch instead: its server
+does not start on an older database, and an older backup may not restore into it. A snapshot then
+only takes you back to the older version, so copy out what you will need to create again. Then:
+
+1. Make the changes to `.env` and `config/` that the release notes name.
+2. Take every plugin you installed from the marketplace out of `config/manifest.yml`: its code is
+   deleted below, and the server does not start while the manifest names it. If `TAI_BACKEND_MODULE`
+   in `.env` names one, set it back to `tai42_backend_arq` until you have installed it again.
+3. Remove the stack with its volumes and start the new tag. Put the `--profile` options you started
+   with before `up`, as in `docker compose --profile minio up -d`.
+
+```sh
+cd compose
+COMPOSE_PROFILES="$(docker compose config --profiles | paste -sd, -)" docker compose down --volumes
+TAI_VERSION=X.Y.Z docker compose pull
+TAI_VERSION=X.Y.Z docker compose up -d
+```
+
+This deletes the databases, the stored files, the installed plugins and the sandboxes' disks. `.env`,
+`config/` and a separate Langfuse stack stay. With the auth gate on, create the owner again as in
+[First run](#first-run); the old keys no longer work. Then install your plugins again.
+
 A network's subnet changes only when Compose creates the network: when the
 `.env` subnet keys (`TAI_DEFAULT_NETWORK_SUBNET`, `TAI_SANDBOX_CTRL_NETWORK_SUBNET`)
 are first set or changed, set them in `.env`, then, before step 1's `up -d`,
