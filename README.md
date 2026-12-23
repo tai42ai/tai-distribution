@@ -335,7 +335,8 @@ docker compose run --rm --no-deps serve marketplace rebuild
 # 3. Start the new image, with the --profile options you started with before `up`.
 docker compose up -d
 
-# 4. Move every marketplace-installed plugin to its newest compatible version, and check them.
+# 4. Once serve is healthy (`docker compose ps`), move every marketplace-installed plugin to its
+#    newest compatible version, and check them.
 docker compose exec serve tai marketplace upgrade --all
 docker compose exec serve tai marketplace installed
 ```
