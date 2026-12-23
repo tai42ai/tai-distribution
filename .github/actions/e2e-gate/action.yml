@@ -130,14 +130,20 @@ runs:
         # The gate keeps its own copy: once the stack owns config/, the runner
         # reads nothing inside it.
         (umask 077 && printf '%s' "${setup_token}" > "${SCRATCH}/setup-token")
-        # App settings: the config dir's .env is the app's own config file.
-        printf 'TAI_SETUP_TOKEN=%s\n' "${setup_token}" > "${bundle}/config/.env"
+        # App settings: the config dir's .env is the app's own config file,
+        # started from the bundle's shipped settings as the quickstart does.
+        {
+          cat "${bundle}/app.env.example"
+          printf 'TAI_SETUP_TOKEN=%s\n' "${setup_token}"
+        } > "${bundle}/config/.env"
         # Compose interpolation.
         version="e2e-gate-${PROJECT}"
         {
           echo "TAI_VERSION=${version}"
           echo "TAI_SERVE_PORT=${SERVE_PORT}"
           echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+          echo "TAI_DEFAULT_NETWORK_SUBNET=10.231.0.0/24"
+          echo "TAI_SANDBOX_CTRL_NETWORK_SUBNET=10.231.1.0/24"
           echo "ACCESS_CONTROL_ENABLE=true"
         } > "${bundle}/.env"
         image_tag="$(docker compose -p "${PROJECT}" -f "${bundle}/docker-compose.yml" config --format json \

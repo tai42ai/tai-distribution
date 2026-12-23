@@ -1,6 +1,6 @@
 # tai-sandbox-claude-code
 
-The Claude Code session image of the [tai42 platform](https://github.com/tai42ai/tai42): the runtime the `claude_code` agent runs in when it works inside a sandbox session. It carries `python`, the `claude-agent-sdk` wheel, and the `claude` CLI that wheel bundles, on a non-root user with `/workspace` as the working directory. Nothing else: no platform code, no credentials.
+The Claude Code session image of the [tai42 platform](https://github.com/tai42ai/tai42): the runtime the `claude_code` agent runs in when it works inside a sandbox session. It carries `python`, `git`, `curl`, `node` and `npm`, the `claude-agent-sdk` wheel with `mcp` beside it, and the `claude` CLI that wheel bundles, on a non-root user whose home is `/home/sandbox`, with `/workspace` as the working directory. It holds no platform code and no credentials.
 
 - **Docs:** [docs.tai42.ai/operate/sandbox](https://docs.tai42.ai/operate/sandbox)
 - **Distribution (Dockerfile, release CI):** [tai42ai/tai-distribution](https://github.com/tai42ai/tai-distribution)
@@ -8,12 +8,12 @@ The Claude Code session image of the [tai42 platform](https://github.com/tai42ai
 
 ## How to use this image
 
-The image is not run by hand. The `tai42-sandbox-docker` provider starts one container per conversation from it, mounts that conversation's workspace volume at `/workspace`, and injects the session credentials into the container environment at start. The `claude_code` agent then drives the SDK inside.
+The image is not run by hand. The `tai42-sandbox-docker` provider starts one container per conversation from it and mounts that conversation's workspace volume at `/workspace`. The `claude_code` agent then writes its engine into the user's home at every start and runs it there, handing it the model credential before every turn, never at the container's start.
 
 Point the agent at the image **by digest**; a bare tag is refused:
 
 ```sh
-TAI_AGENTS_CLAUDE_SESSION_IMAGE=docker.io/tai42/tai-sandbox-claude-code@sha256:<digest>
+TAI_AGENTS_CLAUDE_BASE_IMAGE=docker.io/tai42/tai-sandbox-claude-code@sha256:<digest>
 ```
 
 ## Tags

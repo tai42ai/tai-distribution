@@ -99,7 +99,7 @@ FROM studio-${SOURCE} AS studio
 
 # ---------------------------------------------------------------------------
 # venv build — installs the minimal core plugin set into /opt/tai/venv: the
-# platform core, the agents layer, and the baked reference providers (local
+# platform core, the agents plugin, and the baked reference providers (local
 # storage, arq backend, redis identity, both sandbox providers). Every other
 # channel, config provider, storage, backend, connector, verifier, and tool is
 # installed at runtime via the marketplace or baked into a derived image.
@@ -160,7 +160,7 @@ COPY --from=siblings --exclude=.git --exclude=.venv --exclude=**/__pycache__ --e
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --refresh --no-sources \
       /src/contract \
-      "/src/kit[langgraph-checkpoint-postgres]" \
+      "/src/kit[langgraph-checkpoint-postgres,anthropic,google]" \
       "/src/toolbox[http,classifier]" \
       /src/cli \
       "/src/skeleton[toolbox,files]" \
@@ -172,7 +172,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       /src/sandbox-local \
       "msgpack>=1.2.3" \
       "setuptools>=78.1.1" \
-      "pip>=26.2.2" \
+      "pip>=26.3" \
       "multidict<7" \
       "python-dateutil<3"
 
@@ -217,7 +217,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
           -r /tmp/pypi-requirements.txt \
           "msgpack>=1.2.3" \
           "setuptools>=78.1.1" \
-          "pip>=26.2.2" \
+          "pip>=26.3" \
           "multidict<7" \
           "python-dateutil<3"; then \
         exit 0; \
@@ -250,7 +250,7 @@ RUN echo "security-updates epoch: ${SECURITY_UPDATES_EPOCH}" \
  && apt-get upgrade -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*
 
-# The Postgres checkpoint/store backend (the kit's langgraph-checkpoint-postgres
+# The Postgres checkpoint backend (the kit's langgraph-checkpoint-postgres
 # extra) talks to Postgres through psycopg, whose pure-Python build loads the
 # libpq client library at runtime from the system. The slim base does not carry
 # it, so install the runtime library (not the -dev headers) in its own cached
@@ -334,15 +334,16 @@ ENV PIP_CONSTRAINT=/opt/tai/constraints.txt \
 # writable bind mount / volume works under the non-root user. /app/templates is
 # the local storage provider's root (the provider refuses every call until
 # STORAGE_LOCAL_ROOT_PATH is set, so the image sets it). /app/plugins is the
-# marketplace plugin prefix (TAI_PLUGINS_PREFIX): a marketplace install
-# `pip install --prefix`es the package onto it, and the non-root runtime user
-# cannot write the image's root-owned venv, so the prefix must be a writable
-# directory — the image bakes one so a deployment installs plugins out of the
-# box. Both are created tai-owned so a fresh named volume mounted there inherits
-# that ownership and the non-root process can write.
+# plugins directory (TAI_PLUGINS_DIR): the platform builds the environments of
+# the plugins a marketplace install adds under it, and refuses to install a
+# packaged plugin while it is unset. The non-root runtime user cannot write the
+# image's root-owned venv, so the image bakes a writable directory and a
+# deployment installs plugins out of the box. Both are created tai-owned so a
+# fresh named volume mounted there inherits that ownership and the non-root
+# process can write.
 RUN install -d -o tai -g tai /app /app/templates /app/plugins
 ENV STORAGE_LOCAL_ROOT_PATH=/app/templates
-ENV TAI_PLUGINS_PREFIX=/app/plugins
+ENV TAI_PLUGINS_DIR=/app/plugins
 WORKDIR /app
 # Numeric uid:gid so runtimes can verify non-root without resolving the name.
 USER 1000:1000

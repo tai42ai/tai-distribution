@@ -28,8 +28,8 @@ env:
   # Marketplace plugins the three constraint probes install. Space-separated so a
   # plugin is added by editing this one list; each is probed at the newest release
   # the image's pinned core admits and the newest older release built for a
-  # previous core (both derived by scripts/select_probe_plugins.py). The prefix
-  # probe runs for every plugin, so a transitive that a plugin's closure caps
+  # previous core (both derived by scripts/select_probe_plugins.py). The layer
+  # build installs every plugin, so a transitive that a plugin's closure caps
   # below the image's held version is caught here.
   PROBE_PLUGINS: 'tai42-monitoring-langfuse tai42-storage-s3'
 
@@ -117,8 +117,8 @@ jobs:
           skip_after_successful_duplicate: 'true'
           do_not_skip: '["pull_request", "workflow_dispatch", "schedule"]'
 
-  # Dockerfile lint. Covers the release image AND the session images
-  # (sandbox-images/claude-code, sandbox-images/exec) — every shipped Dockerfile is
+  # Dockerfile lint. Covers the release image AND the session image
+  # (sandbox-images/claude-code) — every shipped Dockerfile is
   # gated. The release Dockerfile uses the docker/dockerfile:1.7-labs frontend
   # (COPY --exclude); hadolint must be new enough to parse that flag — v3.1.0's
   # hadolint (2.12.0) rejects it as an invalid flag, v3.3.0's (2.13.x) parses it.
@@ -133,7 +133,6 @@ jobs:
         dockerfile:
           - docker/Dockerfile
           - docker/sandbox-images/claude-code/Dockerfile
-          - docker/sandbox-images/exec/Dockerfile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
@@ -268,7 +267,7 @@ jobs:
           import tai42_toolbox.tools.classify
           print("request and classify tool modules import")
           '
-      # The image ships the Postgres checkpoint/store backend ready for a
+      # The image ships the Postgres checkpoint backend ready for a
       # deployment to select, so its module must import on the built image: the
       # langgraph-checkpoint-postgres wheels (the kit's extra) and the libpq
       # client library psycopg loads at runtime must both be present. psycopg's
@@ -334,7 +333,7 @@ jobs:
       # pinned core and the plugin's published metadata so no version literal is
       # hand-kept here; a plugin with no compatible release published yet fails
       # loudly rather than skipping the probe. The derived triples (plugin accept
-      # refuse) are written to one file the three probe steps below loop over.
+      # refuse) are written to one file the three probe steps below read.
       - name: Derive the constraint-probe plugin versions from the image's pinned core
         run: |
           set -euo pipefail
@@ -423,85 +422,32 @@ jobs:
               exit 1
             fi
           done < "$RUNNER_TEMP/probe-versions.txt"
-      # The marketplace installer runs as the default non-root worker user and
-      # `pip install --prefix <prefix>` into a writable prefix; --prefix resolves
-      # against the running env, so the core is "already satisfied" and never
-      # duplicated into the prefix. Prove the env constraint leaves that path
-      # working. Same propagation retry as the plain install.
-      - name: Core-pins constraint keeps the marketplace prefix install working
+      # A marketplace install builds the packaged plugins' shared layer under
+      # TAI_PLUGINS_DIR, as the image's non-root user. Run the platform's own
+      # build in the image with nothing but the image's environment: it raises
+      # when the directory is unset or not writable, when pip fails, and when the
+      # layer would replace a package of the image or miss one it needs.
+      - name: The image builds marketplace plugins in its plugins directory
         run: |
           set -euo pipefail
-          while read -r plugin accept refuse; do
-            echo "== prefix probe: ${plugin}==${accept} =="
-            installed=false
-            for attempt in $(seq 1 "${PYPI_PROPAGATION_ATTEMPTS}"); do
-              if docker run --rm --entrypoint python ${{ env.IMAGE_REF }} \
-                  -m pip install --prefix /tmp/probe-prefix "${plugin}==${accept}" > prefix.log 2>&1; then
-                cat prefix.log
-                grep -q 'Requirement already satisfied: tai42-contract' prefix.log || {
-                  echo "::error::the ${plugin} prefix install re-resolved the core instead of reusing it"
-                  exit 1
-                }
-                echo "marketplace prefix install of ${plugin} succeeded, core already satisfied"
-                installed=true
-                break
-              fi
-              cat prefix.log
-              echo "install attempt ${attempt} failed; PyPI's index may still be propagating a fresh publish"
-              if [ "${attempt}" -lt "${PYPI_PROPAGATION_ATTEMPTS}" ]; then
-                sleep "${PYPI_PROPAGATION_SLEEP}"
-              fi
-            done
-            if [ "${installed}" != true ]; then
-              echo "::error::the marketplace prefix install of ${plugin} did not succeed under the constraint after ${PYPI_PROPAGATION_ATTEMPTS} attempts"
-              exit 1
-            fi
-          done < "$RUNNER_TEMP/probe-versions.txt"
-      # The image bakes TAI_PLUGINS_PREFIX to a tai-owned, writable directory so
-      # a deployment installs marketplace plugins with no prefix override. Prove
-      # the baked default alone works, as the non-root runtime user: resolve the
-      # prefix from the image's own env (KeyError here reds the step at once on
-      # an image that does not bake it), assert it is writable by that user, then
-      # `pip install --prefix` onto the baked prefix inside the container relying
-      # solely on the baked env, and assert the plugin's own dist-info lands
-      # there. Same core list, non-root uid, and propagation retry as the
-      # explicit-prefix probe above.
-      - name: Baked default plugin prefix accepts a marketplace install
-        run: |
-          set -euo pipefail
-          prefix=$(docker run --rm --entrypoint python ${{ env.IMAGE_REF }} \
-            -c 'import os; print(os.environ["TAI_PLUGINS_PREFIX"])')
-          echo "baked TAI_PLUGINS_PREFIX=${prefix}"
-          if ! docker run --rm --entrypoint sh ${{ env.IMAGE_REF }} -c 'test -w "$TAI_PLUGINS_PREFIX"'; then
-            echo "::error::the baked TAI_PLUGINS_PREFIX is not writable by the non-root runtime user"
-            exit 1
-          fi
-          while read -r plugin accept refuse; do
-            echo "== baked-default prefix probe: ${plugin}==${accept} =="
-            installed=false
-            for attempt in $(seq 1 "${PYPI_PROPAGATION_ATTEMPTS}"); do
-              if docker run --rm --entrypoint sh ${{ env.IMAGE_REF }} -c '
-                set -eu
-                python -m pip install --prefix "$TAI_PLUGINS_PREFIX" "$1==$2"
-                pkg=$(printf %s "$1" | tr - _)
-                ls -d "$TAI_PLUGINS_PREFIX"/lib/python*/site-packages/"${pkg}"-*.dist-info >/dev/null
-                ' sh "${plugin}" "${accept}" > baked-prefix.log 2>&1; then
-                cat baked-prefix.log
-                echo "baked-default prefix install of ${plugin} landed under ${prefix}"
-                installed=true
-                break
-              fi
-              cat baked-prefix.log
-              echo "install attempt ${attempt} failed; PyPI's index may still be propagating a fresh publish"
-              if [ "${attempt}" -lt "${PYPI_PROPAGATION_ATTEMPTS}" ]; then
-                sleep "${PYPI_PROPAGATION_SLEEP}"
-              fi
-            done
-            if [ "${installed}" != true ]; then
-              echo "::error::the baked-default prefix install of ${plugin} did not succeed after ${PYPI_PROPAGATION_ATTEMPTS} attempts"
-              exit 1
-            fi
-          done < "$RUNNER_TEMP/probe-versions.txt"
+          mapfile -t pins < <(awk '{print $1 "==" $2}' "$RUNNER_TEMP/probe-versions.txt")
+          docker run --rm --entrypoint python ${{ env.IMAGE_REF }} -c '
+          import asyncio, sys
+          from tai42_skeleton.marketplace.environments.build import build_layer
+          from tai42_skeleton.marketplace.environments.layout import BuildInput
+          from tai42_skeleton.marketplace.environments.settings import configured_plugins_dir, require_plugins_dir
+          from tai42_skeleton.marketplace.environments.targets import PluginPin
+          from tai42_skeleton.marketplace.pip import run_pip
+          pins = [
+              PluginPin(BuildInput(ref=name, package=name, version=version, source="pypi", sha256=None), None)
+              for name, version in (arg.split("==") for arg in sys.argv[1:])
+          ]
+          assert pins, "no plugin to install"
+          plugins_dir = require_plugins_dir(configured_plugins_dir())
+          build = asyncio.run(build_layer(plugins_dir, pins, pip_runner=run_pip, subject="cannot install"))
+          print(build.pip_output)
+          print("installed", *sys.argv[1:], "in", build.path)
+          ' "${pins[@]}"
       # The shipped constraints file is derived from the venv at build; assert it
       # equals the release manifest's extras-stripped pins so a drift between what
       # the image holds and docker/pypi-requirements.txt reds here.
@@ -582,6 +528,8 @@ jobs:
         # vars — a new required var here is a new red until it is added.
         env:
           POSTGRES_PASSWORD: ci-validate-only
+          TAI_DEFAULT_NETWORK_SUBNET: 10.231.0.0/24
+          TAI_SANDBOX_CTRL_NETWORK_SUBNET: 10.231.1.0/24
           LANGFUSE_CLICKHOUSE_PASSWORD: ci-validate-only
           LANGFUSE_ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
           LANGFUSE_INIT_ORG_ID: ci-org
@@ -613,15 +561,17 @@ jobs:
               docker compose -f "${f}" --profile "${p}" config -q
             done < <(docker compose -f "${f}" config --profiles)
           done
-      # The agents checkpoint and store default to the stack's shared Redis and need its
+      # The conversation checkpoint defaults to the stack's shared Redis and needs its
       # JSON and search commands. Start the bundle's own `redis` service alone and prove
       # it answers both: `FT._LIST` must succeed and `JSON.SET` must reply OK. `-e` makes
       # redis-cli exit non-zero on an error reply such as `unknown command`; without it
       # redis-cli exits 0 whatever the server answers.
       - name: bundle Redis serves the JSON and search commands
         env:
-          # The compose file's only `${VAR:?}` guard; nothing connects to postgres here.
+          # The compose file's `${VAR:?}` guards; nothing connects to postgres here.
           POSTGRES_PASSWORD: ci-validate-only
+          TAI_DEFAULT_NETWORK_SUBNET: 10.231.0.0/24
+          TAI_SANDBOX_CTRL_NETWORK_SUBNET: 10.231.1.0/24
         run: |
           set -euo pipefail
           compose=(docker compose -f compose/docker-compose.yml)

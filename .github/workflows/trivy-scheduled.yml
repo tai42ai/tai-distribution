@@ -11,8 +11,8 @@
 # A red here means the published image needs a rebuild against a patched base;
 # it blocks no PR (this workflow has no push / PR trigger).
 #
-# All three published images are re-scanned: the platform image plus the two
-# pinned session images (the claude runner and the lean exec image).
+# Both published images are re-scanned: the platform image plus the pinned
+# session image (the claude runner).
 
 name: trivy-scheduled
 
@@ -36,7 +36,6 @@ jobs:
         image-ref:
           - ghcr.io/tai42ai/tai:latest
           - ghcr.io/tai42ai/tai-sandbox-claude-code:latest
-          - ghcr.io/tai42ai/tai-sandbox-exec:latest
     steps:
       # Checkout so the scan reads the repo-root .trivyignore.yaml, matching the
       # build-time scans' exception set.

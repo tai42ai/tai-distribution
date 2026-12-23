@@ -11,7 +11,8 @@ pins every first-party `tai42-*` package.
 
 `docker.io/tai42/tai` (primary) · `ghcr.io/tai42ai/tai` (mirror) — one
 minimal-core, multi-arch (amd64 + arm64) image. It ships the platform core, the
-agents layer, and the baked reference providers — local storage, the arq task
+agents plugin (`tai42-agents`, which carries the one agent kind, the coding
+agent), and the baked reference providers — local storage, the arq task
 backend, redis identity, and both sandbox providers — and bakes the built
 tai-studio SPA, so a single image runs every deployment role. What activates at
 boot is decided by your manifest and environment.
@@ -33,8 +34,10 @@ session's environment, so it is not preloaded. The server's processes free their
 request and job buffers after each burst of work; glibc's default allocator
 would keep those pages resident for the life of the process, while jemalloc's
 background purging returns them to the kernel over its dirty-decay period (10 s
-by default) once the process idles. A derived image inherits the three variables
-unless it sets its own `LD_PRELOAD`, `MALLOC_CONF` or `PYTHONMALLOC`.
+by default) once the process idles. On arm64, where Debian builds jemalloc for
+64 KiB pages, a larger share of those pages stays resident. A derived image
+inherits the three variables unless it sets its own `LD_PRELOAD`, `MALLOC_CONF`
+or `PYTHONMALLOC`.
 
 ### One image, three commands
 
@@ -123,24 +126,17 @@ The image is the minimal core. Add the plugins a deployment needs one of two
 ways:
 
 **Runtime, via the marketplace.** Install, update, and uninstall plugins against
-a running server through the marketplace API/Studio — no rebuild. A
-marketplace install `pip install`s the package into the directory named by
-`TAI_PLUGINS_PREFIX` and
-patches the manifest in place, so the plugin is live on the next config reload
-with no restart — including a first-ever install (the plugin prefix is on
-`sys.path` from boot even while empty, and each reload invalidates the import
-caches). The exception is **router** and **middleware** plugins: their handlers
-and middleware stack are frozen into the ASGI app when the process builds, so a
-router or middleware plugin — net-new or an upgrade of an already-listed one —
-takes effect only on the next process restart. A marketplace install writes to
-the directory `TAI_PLUGINS_PREFIX` names: the image runs as a non-root user that
-cannot write its own venv, so the prefix must be a writable directory. The image
-bakes `TAI_PLUGINS_PREFIX=/app/plugins` — a writable, tai-owned directory it
-creates — so a deployment installs plugins out of the box; the compose bundle
-mounts the `tai-plugins-data` named volume there (see
-[Persistence](#persistence)), so the installs also **survive a container
-recreation**. An operator may override the prefix to another writable, mounted
-directory.
+a running server through the marketplace API/Studio — no rebuild. An install
+builds the plugin's environment under the directory `TAI_PLUGINS_DIR` names: the
+in-process plugins share one layer, which adds packages beside the image's and
+never replaces one, and an `mcp-server` package gets an environment of its own.
+The server then patches the manifest and reloads, so the plugin is live with no
+restart — routers and middleware included. The image sets
+`TAI_PLUGINS_DIR=/app/plugins`, a directory it creates writable for its non-root
+user, so a deployment installs plugins out of the box; the compose bundle mounts
+the `tai-plugins-data` named volume there (see [Persistence](#persistence)), so
+the installs also **survive a container recreation**. An operator may point it at
+another writable, mounted directory outside the image's venv.
 
 **Build time, via a derived image.** Bake extra plugins into your own image on
 top of this one — the reproducible path for a fixed roster:
@@ -180,11 +176,11 @@ located by an env var the skeleton reads:
 
 | What | Env var | Default | Why it must persist |
 |---|---|---|---|
-| Plugin prefix directory | `TAI_PLUGINS_PREFIX` | set by the image to `/app/plugins` (a writable, tai-owned directory the image creates) | Where marketplace installs land; the non-root runtime user cannot write the image's venv, so this points at a writable mounted directory, and on a persistent disk the installs survive container recreation. The compose bundle mounts the `tai-plugins-data` named volume there. |
+| Plugins directory | `TAI_PLUGINS_DIR` | set by the image to `/app/plugins` (a writable, tai-owned directory the image creates) | Where the installed plugins' environments are built; a packaged plugin's install is refused while it is unset. On a persistent disk the installs survive container recreation. The compose bundle mounts the `tai-plugins-data` named volume there. |
 | Manifest file | `TAI_MANIFEST_PATH` (or `TAI_CONFIG_DIR_PATH` for the whole config dir) | `/app/manifest.yml` | Marketplace installs patch the manifest; losing it drops every runtime-added plugin's registration. |
 | Local storage root | `STORAGE_LOCAL_ROOT_PATH` | set by the image to `/app/templates` (required: the provider refuses every call while it is unset) | Where the baked local storage provider keeps stored files; the compose bundle mounts the `tai-storage-local-data` named volume there. |
 
-The prefix and the manifest work together: the prefix keeps the installed
+The plugins directory and the manifest work together: the directory keeps the installed
 **code**, the manifest keeps its **registration**. Persist only one and a
 recreated container boots with the halves out of sync; drop the storage root and
 it loses its stored files.
@@ -201,27 +197,55 @@ picks **exactly one** of two mutually exclusive modes:
   isolated container created by a sandbox engine over an mTLS control API. The
   app talks only to the engine (`SANDBOX_DOCKER_HOST`) — never the docker socket,
   and the app pod keeps its hardened, non-root, read-only-rootfs posture. A
-  session is an inner container of the rootless engine on its own private bridge,
-  NAT'd out for internet egress and reachable to nothing else of the deployment;
-  it is not on any deployment network and holds no control-API client cert.
-  Egress is **open by default** (README posture): the engine's egress firewall
-  allows the public internet and DNS and denies only the deployment-internal
-  ranges and cloud metadata — it is not an Anthropic-only allowlist. Persistent
+  session is an inner container of the rootless engine, on a bridge of its
+  network tier; it is not on any deployment network and holds no control-API
+  client cert. What a session reaches is the provider's packet filter, which the
+  provider programs on the engine per tier. Every session reaches its resolver
+  on port 53, the deployment's engine hosts and its own way hosts; beyond those,
+  a `none` session reaches nothing; an `internal` session reaches the
+  deployment's private subnets (`TAI_SANDBOX_INTERNAL_CIDRS`, which the compose
+  file sets to the subnets `.env` gives its `default` and `sandbox-ctrl`
+  networks, `TAI_DEFAULT_NETWORK_SUBNET` and `TAI_SANDBOX_CTRL_NETWORK_SUBNET`;
+  each core stack on one host sets a pair of its own); an `egress` session
+  reaches the public internet — every public address by default, or the list
+  `TAI_SANDBOX_EGRESS_ALLOW` sets — with every private range dropped. The engine itself is the
+  deployment's trusted infrastructure, on the deployment's network. Persistent
   workspaces are durable only when the engine's block store is provisioned (a
   named volume / PVC on node-independent storage); an ephemeral session leaves no
   durable footprint.
-- **Direct/host mode (`sandbox_module: tai42_sandbox_local`).** No engine, no
-  certs, no session image: the agent's code runs **directly on the host** — the
-  serve/backend process itself — with **NO isolation**. The workspace is the host
-  directory `<SANDBOX_LOCAL_ROOT>/<workspace_key>`, so `SANDBOX_LOCAL_ROOT` must
-  resolve to provisioned, persistent storage (a volume / PVC mounted into
-  serve+backend) for a persistent workspace to survive a restart or node move.
-  Running the coding agent in direct mode is an **operator prerequisite**: the
-  operator installs the coding runtime on the host — the `claude-agent-sdk` wheel,
-  which bundles the Claude Code CLI (no separate Node.js) — at the **same pinned
-  SDK version** the session image carries (below); a version mismatch is a hard
-  stop, never an improvised substitute. The base server image deliberately omits
-  it to stay lean.
+- **Host mode (`sandbox_module: tai42_sandbox_local.provider`).** No engine, no
+  certs, no session image: the agent's code runs **on the host** of the
+  serve/backend process, isolation `none`, each session in a user, network, mount
+  and pid namespace of its own that enforces its network tier: it sees the host's
+  filesystem as the provider's user reads it, but no other session's disks and only
+  its own processes. The host provides `unshare`, `nsenter`, `setpriv`,
+  `pivot_root`, `ip`, `iptables-restore`, `ip6tables-restore` and `pasta`, and allows
+  unprivileged user namespaces (in a container: a seccomp profile admitting
+  `unshare`, `clone`, `mount` and `pivot_root`, or a capability). A key's persistent disks are the host
+  directories `<SANDBOX_LOCAL_ROOT>/tai-sbx.<workspace_key>.workspace` and `.home`, so
+  `SANDBOX_LOCAL_ROOT` must resolve to provisioned, persistent storage (a volume / PVC
+  mounted into serve+backend) for a persistent workspace to survive a restart or node
+  move.
+  Running the coding agent in host mode is an **operator prerequisite**: the
+  operator installs the coding runtime into the `python3` on the host's `PATH` —
+  the `claude-agent-sdk` wheel, which bundles the Claude Code CLI, at the **same
+  pinned SDK version** the session image carries (below), with `mcp==1.30.0`
+  beside it; the agent refuses to start on any other SDK version. The base server
+  image deliberately omits it to stay lean.
+
+**Session ledger (both modes).** The sandbox keeps one ledger of its sessions on
+Redis, read by every worker: `TAI_SANDBOX_REDIS_URL`, or the shared
+`TAI_DEFAULT_REDIS_URL` when it is unset. The compose file sets
+`TAI_SANDBOX_REDIS_URL` to the core redis; a deployment of its own must set one of
+the two wherever a provider runs, or the app's start fails naming them. The
+ledger's timeouts and the session bounds are admin settings of the `TAI_SANDBOX_`
+group, each with a default: `TAI_SANDBOX_KEY_PREFIX` (the ledger keys' namespace,
+read at start only), `TAI_SANDBOX_CREATE_TIMEOUT_SECONDS`,
+`TAI_SANDBOX_PREPARE_TIMEOUT_SECONDS`, `TAI_SANDBOX_PREPARE_POLL_SECONDS`,
+`TAI_SANDBOX_PREPARED_ENVIRONMENT_RETENTION_SECONDS`,
+`TAI_SANDBOX_EXEC_OUTPUT_MAX_BYTES`, `TAI_SANDBOX_PUT_FILE_MAX_BYTES`,
+`TAI_SANDBOX_FILE_TRANSFER_TIMEOUT_SECONDS` and `TAI_SANDBOX_EGRESS_ALLOW`;
+`compose/.env.example` lists their defaults.
 
 **Host prerequisite (container mode, builtin engine).** The engine
 (`docker:28-dind-rootless`) runs a **rootless** docker-in-docker daemon:
@@ -236,49 +260,59 @@ To run the rootless engine there, permit unprivileged user namespaces on the hos
 `/etc/sysctl.d/` for reboots). The daemon still runs fully rootless — this only
 relaxes a host-level userns restriction. If you cannot change the host, point
 `SANDBOX_DOCKER_HOST` at an **external** engine host that allows it (a `tcp://`
-endpoint over mTLS), or use the direct/host provider (`tai42_sandbox_local`, no
-isolation) on a trusted single-tenant box.
+endpoint over mTLS). The host provider (`tai42_sandbox_local.provider`) needs the
+same relaxation: it makes a user namespace per session.
 
-**Session images (container mode).** Two pinned images ship on the release lane,
-each multi-arch, SBOM- and provenance-attested, trivy-gated before push, and
+**Session image (container mode).** One pinned image ships on the release lane,
+multi-arch, SBOM- and provenance-attested, trivy-gated before push, and
 cosign-keyless-signed:
 
 | Image | Carries | Wired by |
 |---|---|---|
-| `docker.io/tai42/tai-sandbox-claude-code` (mirror `ghcr.io/tai42ai/tai-sandbox-claude-code`) | `claude-agent-sdk` + its bundled `claude` CLI (no runner code, no credentials) | `TAI_AGENTS_CLAUDE_SESSION_IMAGE` |
-| `docker.io/tai42/tai-sandbox-exec` (mirror `ghcr.io/tai42ai/tai-sandbox-exec`) | lean `sh` + `python3` + coreutils only (no SDK, no runner code, no credentials) | the `langchain_deep_agent` group's own `session_image` setting |
+| `docker.io/tai42/tai-sandbox-claude-code` (mirror `ghcr.io/tai42ai/tai-sandbox-claude-code`) | `claude-agent-sdk` + its bundled `claude` CLI, `mcp`, `git`, `curl`, `node` and `npm` (no engine code, no credentials) | `TAI_AGENTS_CLAUDE_BASE_IMAGE` |
 
-The release lane also publishes both session images to Oracle Cloud's registry
+The release lane also publishes the session image to Oracle Cloud's registry
 (OCIR) when the repository sets the Actions variable `OCIR_IMAGE_PREFIX`
 (`<region>.ocir.io/<namespace>/<path>`) and the secrets `OCI_NAMESPACE`,
 `OCI_USERNAME` and `OCI_AUTH_TOKEN`: the same tags, signed the same way, under
-`<OCIR_IMAGE_PREFIX>/tai-sandbox-claude-code` and
-`<OCIR_IMAGE_PREFIX>/tai-sandbox-exec`.
+`<OCIR_IMAGE_PREFIX>/tai-sandbox-claude-code`.
 
-Both are **consumed by digest, never by a bare tag** — every reference is the
+It is **consumed by digest, never by a bare tag** — every reference is the
 `…@sha256:…` form, and the intended pull posture is cosign signature
 verification:
 
 ```sh
 # In config/.env (or saved from the admin UI) — pin the exact digest, not a moving tag:
-TAI_AGENTS_CLAUDE_SESSION_IMAGE=docker.io/tai42/tai-sandbox-claude-code@sha256:<digest>
+TAI_AGENTS_CLAUDE_BASE_IMAGE=docker.io/tai42/tai-sandbox-claude-code@sha256:<digest>
 ```
 
-The claude session image carries the SDK and its bundled `claude` binary and
-**nothing consumer-specific**: no runner code (the adapter materializes the
-runner payload per turn under `/workspace/.runner`, so one published digest stays
-plugin-version-agnostic) and no credentials — the chosen operator credential
-(`TAI_AGENTS_CLAUDE_API_KEY` **or** `TAI_AGENTS_CLAUDE_OAUTH_TOKEN`, exactly one)
-is injected into the session at runtime, never baked. The **SDK pin has a single
-source**: `docker/sandbox-images/claude-code/requirements.txt`. The server-side
-plugin pins the SDK to the same version, and direct/host mode installs that same
-version on the host.
+The claude session image serves the agents plugin's coding agent. The platform image
+carries that plugin, and the `TAI_AGENTS_CLAUDE_*` settings are its own.
+
+The claude session image carries the SDK with `mcp` beside it, the SDK's bundled
+`claude` binary, and `git`, `curl`, `node` and `npm` from the base's Debian
+release, on the non-root user `sandbox` whose home is `/home/sandbox`, and
+**nothing consumer-specific**: no engine code (the agent writes its engine into
+the session's home at every start, so one published digest serves every plugin
+version that pins the same SDK) and no credentials — the model credential is
+placed in the session's home before every turn, never baked: the person's
+connection when they have one, else the deployment's credential, the one setting
+`TAI_AGENTS_CLAUDE_DEPLOYMENT_CREDENTIAL` (an object `{way, fields}`). In this
+repository the **SDK pin has one source**:
+`docker/sandbox-images/claude-code/requirements.txt`. The agents plugin pins
+the SDK to the same version and refuses to start its engine on any other, and
+host mode installs that same version on the host.
 
 ## Upgrading
 
-Moving a deployment to a new release is three steps: pull the new image tag,
-start it, then bring the marketplace-installed plugins up to it. Compose shown;
-the same three steps apply to any runner:
+Read the release notes first: they say which of the two ways below the release needs. Compose
+shown; the same steps apply to any runner.
+
+- [Upgrade in place](#upgrade-in-place) keeps your data. Most releases take this way.
+- [Start again with empty databases](#start-again-with-empty-databases) is for a release whose notes
+  ask for it. Its server does not start on an older database.
+
+### Upgrade in place
 
 **Snapshot the database first.** A release may ship new migrations, and the
 chain rolls forward only — there are no down-migrations. Take a snapshot before
@@ -286,51 +320,96 @@ upgrading (a managed Postgres point-in-time-recovery restore point, or a
 `pg_dump` of the compose volume) so a bad upgrade is recoverable by restoring
 the snapshot and re-running the older image, not by reversing the schema.
 
+Move this checkout to the new release's tag, `vX.Y.Z`, and set `TAI_VERSION=X.Y.Z` in `.env`. Then:
+
 ```sh
 cd compose
-# 1. Pull the new tag and recreate the containers. `up -d` runs the one-shot
-#    db-migrate service first: it applies any pending migrations (recorded in
-#    tai_schema_history) before serve/backend start, which gate on it.
-TAI_VERSION=X.Y.Z docker compose pull
-TAI_VERSION=X.Y.Z docker compose up -d
+# 1. Pull the new image and stop the app services. Postgres and Redis keep running.
+docker compose pull
+docker compose stop serve backend metrics
 
-# 2. Move every marketplace-installed plugin to its newest compatible version.
-docker compose exec serve tai plugins upgrade --all
+# 2. Apply the pending migrations, then rebuild the installed plugins for the new image.
+docker compose run --rm db-migrate
+docker compose run --rm --no-deps serve marketplace rebuild
 
-# 3. Verify: every row's compat verdict and update availability.
-docker compose exec serve tai plugins installed
+# 3. Start the new image, with the --profile options you started with before `up`.
+docker compose up -d
+
+# 4. Once serve is healthy (`docker compose ps`), move every marketplace-installed plugin to its
+#    newest compatible version, and check them.
+docker compose exec serve tai marketplace upgrade --all
+docker compose exec serve tai marketplace installed
 ```
 
-**Why the plugins survive the image swap.** A new tag replaces the container
-and, with it, the image's baked-in venv — but `TAI_PLUGINS_PREFIX` points at a
-mounted persistent directory outside the image, and the manifest holding each
-plugin's registration is likewise mounted (see [Persistence](#persistence)).
-Both halves of every marketplace install therefore carry over unchanged into
-the new container.
+A network's subnet changes only when Compose creates the network: when the
+`.env` subnet keys (`TAI_DEFAULT_NETWORK_SUBNET`, `TAI_SANDBOX_CTRL_NETWORK_SUBNET`)
+are first set or changed, set them in `.env`, then, before the commands above,
+remove the stack in `compose/` with every profile enabled (volumes are kept), so
+the networks are recreated on them. A plain `docker compose down` leaves a
+profile's containers running and the networks they sit on in place.
 
-**Why step 2 exists.** What carries over was installed against the OLD
-release's core, and the new release may ship a newer `tai42-contract`. A
-carried-over plugin whose declared contract range excludes the running contract
-cannot load, and because the manifest names it the new container **refuses to
-boot**: the process exits naming the module, its kind and the reason, rather
-than coming up without a plugin the manifest asked for. Fix or update the
-plugin, point the manifest at a working one, or remove it from the manifest,
-then boot again. `tai plugins upgrade --all` keeps the installed set current so
-this does not arise: it moves every installed plugin onto its newest version
-compatible with the running core, re-patching the manifest and
-reloading as it goes, and reports one outcome per plugin (`upgraded` /
-`up-to-date` / `no-compatible-version` / `failed`). Each such reload is
-broadcast fleet-wide on the worker bus, so every running container re-imports
-the upgraded plugins in place — no restart is needed, and this holds for the
-very first install too: the prefix site dirs are appended to `sys.path` on every
-boot even while empty, and each in-place reload invalidates the import caches, so
-a freshly installed or upgraded plugin propagates live to running peers. The one
-exception is **router** and **middleware** plugins: their handlers and middleware
-stack are frozen into the ASGI app when the process builds, so a router or
-middleware plugin — net-new or an upgrade of an already-listed one — takes effect
-only when each pod/container restarts. Step 3's
-`tai plugins installed` confirms the result: each row's compat verdict and
-update availability.
+```sh
+COMPOSE_PROFILES="$(docker compose config --profiles | paste -sd, -)" docker compose down
+```
+
+**Why the plugins are rebuilt.** The plugins directory and the manifest are on
+persistent mounts (see [Persistence](#persistence)), so the installed plugins
+carry over. They were built against the old image, and the server refuses to
+start on an environment that does not match the image it runs. `tai marketplace
+rebuild` builds each one that does not match again, and prints one row per
+environment.
+
+**A plugin the new release does not support.** The rebuild leaves out a plugin
+whose `tai42-contract` range excludes the new contract and prints `left out` with
+the reason. While the manifest still names it, the server **refuses to start**:
+the process exits naming the module, its kind and the reason. Before step 3, remove
+the plugin and run the rebuild again; once the server runs, install a version that fits:
+
+```sh
+docker compose run --rm --no-deps serve marketplace uninstall <namespace>/<name> --offline
+docker compose run --rm --no-deps serve marketplace rebuild
+```
+
+`tai marketplace upgrade --all` moves every installed plugin to its newest
+version compatible with the running core and reports one outcome per plugin
+(`upgraded` / `up-to-date` / `no-compatible-version` / `failed`). Every running
+container loads the upgraded plugins in place, with no restart.
+
+### Start again with empty databases
+
+This deletes the databases, the stored files, the installed plugins and the sandboxes' disks. `.env`,
+`config/` and a separate Langfuse stack stay. An older backup may not restore into the new release,
+so first copy out what you will need to create again.
+
+1. Remove the stack with its volumes, while the checkout is still on the old release:
+
+   ```sh
+   cd compose
+   COMPOSE_PROFILES="$(docker compose config --profiles | paste -sd, -)" docker compose down --volumes
+   ```
+
+2. Move this checkout to the new release's tag, `vX.Y.Z`: an older compose file may set what the new
+   platform refuses. Set `TAI_VERSION=X.Y.Z` in `.env`, so every later `up` starts it too.
+3. Make the changes to `.env` and `config/` that the release notes name.
+4. Take out every plugin you installed from the marketplace: its code is gone, and the server does
+   not start while a setting names it. Set these back to the image's own until you have installed
+   the plugin again:
+   - in `config/manifest.yml`, remove the plugin's entries; a `storage_module` that names one goes
+     back to `tai42_storage_local`;
+   - in `.env`, `TAI_BACKEND_MODULE` goes back to `tai42_backend_arq`;
+   - in `config/.env`, take the plugin's provider (such as `accounts-postgres`) out of
+     `ACCESS_CONTROL_AUTH_PROVIDERS`, and remove the line if no other is left. With the auth gate
+     on, the manifest's `lifecycle_modules` must name `tai42_identity_redis.redis_api_key_provider`.
+5. Start the new release. Put the `--profile` options you started with before `up`, as in
+   `docker compose --profile minio up -d`:
+
+   ```sh
+   docker compose pull
+   docker compose up -d
+   ```
+
+6. With the auth gate on, create the owner again as in [First run](#first-run); the old keys no
+   longer work. Then install your plugins again and put their settings back.
 
 ## Building locally
 
@@ -402,7 +481,7 @@ your local checkouts and starts the stack against it. It takes the same
 ```sh
 cd compose
 cp .env.example .env                 # fill POSTGRES_PASSWORD etc.
-mkdir -p config && cp manifest.example.yml config/manifest.yml && touch config/.env
+mkdir -p config && cp manifest.example.yml config/manifest.yml && cp app.env.example config/.env
 TAI_VERSION=local docker compose \
   -f docker-compose.yml -f docker-compose.local.yml up -d --build
 ```
@@ -429,8 +508,8 @@ The Compose bundle needs Docker Compose 2.20 or newer — the first release with
 Compose quickstart: in `compose/`, copy `.env.example` to `.env` and fill the
 required values (the stack refuses to start while any required secret is
 unset); create the config dir — `mkdir -p config && cp manifest.example.yml
-config/manifest.yml && touch config/.env`; then `docker compose up -d`. The app
-writes the settings it saves back into `config/`, so at every `up` the one-shot
+config/manifest.yml && cp app.env.example config/.env`; then
+`docker compose up -d`. The app writes the settings it saves back into `config/`, so at every `up` the one-shot
 `config-init` hands that directory to the image's user (uid 1000) before serve,
 backend and metrics start; reading or editing those files by hand on the host
 afterwards takes that uid. Optional
@@ -491,7 +570,7 @@ edit from the UI must therefore not be set in the compose file.
 
 Some settings cannot change in-process: each declares that a change needs a
 fresh process (its `recycle` reload class, for example
-`TAI_AGENTS_CLAUDE_CRASH_RESUME` or a plugin field declared `"reload": "recycle"`).
+`JQ_COMPILED_CACHE_SOURCE_BYTES` or a plugin field declared `"reload": "recycle"`).
 The bus URLs and the config mode are never saved through the app at all: in this
 bundle the compose file sets them, so they change only by editing it and
 recreating the containers. A saved change that touches a recycle-class setting
