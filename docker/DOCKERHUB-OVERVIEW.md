@@ -42,7 +42,7 @@ Three mounts a real deployment must keep across container recreation, each locat
 | Mount | Env var | Holds |
 | --- | --- | --- |
 | Config directory | `TAI_MANIFEST_PATH` (in `TAI_CONFIG_DIR_PATH`) | the manifest — the registration of every runtime-installed plugin |
-| Plugin prefix | `TAI_PLUGINS_PREFIX` (set by the image to `/app/plugins`) | the installed plugin code |
+| Plugins directory | `TAI_PLUGINS_DIR` (set by the image to `/app/plugins`) | the installed plugin code: the layer the in-process plugins share, and each `mcp-server` package's own environment |
 | Local storage root | `STORAGE_LOCAL_ROOT_PATH` (set by the image to `/app/templates`) | the files the baked local storage provider keeps |
 
 Persist all three, or a recreated container boots with the code and its registration out of sync and loses its stored files. The bundled Postgres and Redis keep their own named data volumes.
@@ -52,7 +52,9 @@ Persist all three, or a recreated container boots with the code and its registra
 The image is the minimal core; channels, extra storages and backends, connectors, webhook verifiers, monitoring, accounts, and the extra tools are added per deployment:
 
 - **Runtime, via the marketplace** — install, update, and uninstall against a running server through the marketplace API or Studio; no rebuild.
-- **Pre-installed prefix or derived image** — `pip install --prefix` onto the persistent plugins volume, or bake plugins into a derived image. `tai db migrate` discovers migration chains from both the marketplace install store and the plugins prefix.
+- **Build time, in a derived image** — bake a fixed set of plugins into your own image on top of this one.
+
+`tai db migrate` discovers the migration chains of the plugins added either way.
 
 See [Add plugins](https://docs.tai42.ai/operate#add-plugins).
 

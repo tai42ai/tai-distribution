@@ -231,10 +231,10 @@ services:
     command: ["db", "migrate"]
     environment: *tai-app-env
     volumes:
-      # Marketplace plugin prefix (TAI_PLUGINS_PREFIX, set by the image to
-      # /app/plugins): `db migrate` discovers migration chains from the plugins
-      # prefix, so the migrate runner mounts the same named volume the app
-      # services install plugins onto.
+      # The plugins directory (TAI_PLUGINS_DIR, set by the image to
+      # /app/plugins): `db migrate` discovers the migration chains of the
+      # installed plugins in it, so the migrate runner mounts the same named
+      # volume as the app services.
       - tai-plugins-data:/app/plugins
     depends_on:
       postgres:
@@ -275,8 +275,8 @@ services:
       # inside the ./config bind mount so it survives a container recreation
       # independently of the config directory.
       - tai-storage-local-data:/app/templates
-      # Marketplace plugin prefix: a marketplace `pip install --prefix` lands
-      # plugin code at TAI_PLUGINS_PREFIX (the image sets /app/plugins). This
+      # The plugins directory: a marketplace install builds the plugin's
+      # environment under TAI_PLUGINS_DIR (the image sets /app/plugins). This
       # named volume keeps the installs across container recreation and shares
       # the installed set with the other app services.
       - tai-plugins-data:/app/plugins
@@ -354,8 +354,8 @@ services:
       # Local storage provider data — the same volume serve mounts at the
       # provider's root (STORAGE_LOCAL_ROOT_PATH, set by the image to /app/templates).
       - tai-storage-local-data:/app/templates
-      # Marketplace plugin prefix — the same volume serve mounts at
-      # TAI_PLUGINS_PREFIX (/app/plugins); the installed plugin set is shared
+      # The plugins directory — the same volume serve mounts at
+      # TAI_PLUGINS_DIR (/app/plugins); the installed plugin set is shared
       # and survives container recreation.
       - tai-plugins-data:/app/plugins
       # Own multiproc volume (NOT the shared tai-prometheus): the backend worker
@@ -428,9 +428,9 @@ services:
       # Reads serve's multiproc dir — shares the tai-prometheus volume with serve
       # (the writer). The backend worker writes to its own volume, unscraped here.
       - tai-prometheus:/home/tai
-      # Marketplace plugin prefix — the same named volume the app services
-      # install onto at TAI_PLUGINS_PREFIX (/app/plugins), so this service sees
-      # the same installed plugin set.
+      # The plugins directory — the same named volume the app services mount at
+      # TAI_PLUGINS_DIR (/app/plugins), so this service sees the same installed
+      # plugin set.
       - tai-plugins-data:/app/plugins
     depends_on:
       redis:
@@ -842,9 +842,9 @@ volumes:
   # the provider's root (STORAGE_LOCAL_ROOT_PATH, set by the image to
   # /app/templates), so stored files survive a container recreation.
   tai-storage-local-data:
-  # Marketplace plugin prefix: the directory TAI_PLUGINS_PREFIX names (the image
-  # sets /app/plugins), where a marketplace `pip install --prefix` lands plugin
-  # code — mounted into every app-image service so the installed plugin set is
+  # The plugins directory TAI_PLUGINS_DIR names (the image sets /app/plugins),
+  # where a marketplace install builds the installed plugins' environments —
+  # mounted into every app-image service so the installed plugin set is
   # shared and survives a container recreation.
   tai-plugins-data:
   tai-prometheus:

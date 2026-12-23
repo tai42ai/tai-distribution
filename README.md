@@ -126,24 +126,17 @@ The image is the minimal core. Add the plugins a deployment needs one of two
 ways:
 
 **Runtime, via the marketplace.** Install, update, and uninstall plugins against
-a running server through the marketplace API/Studio — no rebuild. A
-marketplace install `pip install`s the package into the directory named by
-`TAI_PLUGINS_PREFIX` and
-patches the manifest in place, so the plugin is live on the next config reload
-with no restart — including a first-ever install (the plugin prefix is on
-`sys.path` from boot even while empty, and each reload invalidates the import
-caches). The exception is **router** and **middleware** plugins: their handlers
-and middleware stack are frozen into the ASGI app when the process builds, so a
-router or middleware plugin — net-new or an upgrade of an already-listed one —
-takes effect only on the next process restart. A marketplace install writes to
-the directory `TAI_PLUGINS_PREFIX` names: the image runs as a non-root user that
-cannot write its own venv, so the prefix must be a writable directory. The image
-bakes `TAI_PLUGINS_PREFIX=/app/plugins` — a writable, tai-owned directory it
-creates — so a deployment installs plugins out of the box; the compose bundle
-mounts the `tai-plugins-data` named volume there (see
-[Persistence](#persistence)), so the installs also **survive a container
-recreation**. An operator may override the prefix to another writable, mounted
-directory.
+a running server through the marketplace API/Studio — no rebuild. An install
+builds the plugin's environment under the directory `TAI_PLUGINS_DIR` names: the
+in-process plugins share one layer, which adds packages beside the image's and
+never replaces one, and an `mcp-server` package gets an environment of its own.
+The server then patches the manifest and reloads, so the plugin is live with no
+restart — routers and middleware included. The image sets
+`TAI_PLUGINS_DIR=/app/plugins`, a directory it creates writable for its non-root
+user, so a deployment installs plugins out of the box; the compose bundle mounts
+the `tai-plugins-data` named volume there (see [Persistence](#persistence)), so
+the installs also **survive a container recreation**. An operator may point it at
+another writable, mounted directory outside the image's venv.
 
 **Build time, via a derived image.** Bake extra plugins into your own image on
 top of this one — the reproducible path for a fixed roster:
@@ -183,11 +176,11 @@ located by an env var the skeleton reads:
 
 | What | Env var | Default | Why it must persist |
 |---|---|---|---|
-| Plugin prefix directory | `TAI_PLUGINS_PREFIX` | set by the image to `/app/plugins` (a writable, tai-owned directory the image creates) | Where marketplace installs land; the non-root runtime user cannot write the image's venv, so this points at a writable mounted directory, and on a persistent disk the installs survive container recreation. The compose bundle mounts the `tai-plugins-data` named volume there. |
+| Plugins directory | `TAI_PLUGINS_DIR` | set by the image to `/app/plugins` (a writable, tai-owned directory the image creates) | Where the installed plugins' environments are built; a packaged plugin's install is refused while it is unset. On a persistent disk the installs survive container recreation. The compose bundle mounts the `tai-plugins-data` named volume there. |
 | Manifest file | `TAI_MANIFEST_PATH` (or `TAI_CONFIG_DIR_PATH` for the whole config dir) | `/app/manifest.yml` | Marketplace installs patch the manifest; losing it drops every runtime-added plugin's registration. |
 | Local storage root | `STORAGE_LOCAL_ROOT_PATH` | set by the image to `/app/templates` (required: the provider refuses every call while it is unset) | Where the baked local storage provider keeps stored files; the compose bundle mounts the `tai-storage-local-data` named volume there. |
 
-The prefix and the manifest work together: the prefix keeps the installed
+The plugins directory and the manifest work together: the directory keeps the installed
 **code**, the manifest keeps its **registration**. Persist only one and a
 recreated container boots with the halves out of sync; drop the storage root and
 it loses its stored files.
@@ -312,9 +305,14 @@ host mode installs that same version on the host.
 
 ## Upgrading
 
-Moving a deployment to a new release is three steps: pull the new image tag,
-start it, then bring the marketplace-installed plugins up to it. Compose shown;
-the same three steps apply to any runner:
+Read the release notes first: they say which of the two ways below the release needs. Compose
+shown; the same steps apply to any runner.
+
+- [Upgrade in place](#upgrade-in-place) keeps your data. Most releases take this way.
+- [Start again with empty databases](#start-again-with-empty-databases) is for a release whose notes
+  ask for it. Its server does not start on an older database.
+
+### Upgrade in place
 
 **Snapshot the database first.** A release may ship new migrations, and the
 chain rolls forward only — there are no down-migrations. Take a snapshot before
@@ -322,32 +320,29 @@ upgrading (a managed Postgres point-in-time-recovery restore point, or a
 `pg_dump` of the compose volume) so a bad upgrade is recoverable by restoring
 the snapshot and re-running the older image, not by reversing the schema.
 
-**When the release notes ask for empty databases.** The three steps below upgrade a deployment in
-place. A release whose notes say it needs empty databases is set up from scratch instead: its server
-does not start on an older database, and an older backup may not restore into it. A snapshot then
-only takes you back to the older version, so copy out what you will need to create again. Then:
-
-1. Make the changes to `.env` and `config/` that the release notes name.
-2. Take every plugin you installed from the marketplace out of `config/manifest.yml`: its code is
-   deleted below, and the server does not start while the manifest names it. If `TAI_BACKEND_MODULE`
-   in `.env` names one, set it back to `tai42_backend_arq` until you have installed it again.
-3. Remove the stack with its volumes and start the new tag. Put the `--profile` options you started
-   with before `up`, as in `docker compose --profile minio up -d`.
+Move this checkout to the new release's tag, `vX.Y.Z`, and set `TAI_VERSION=X.Y.Z` in `.env`. Then:
 
 ```sh
 cd compose
-COMPOSE_PROFILES="$(docker compose config --profiles | paste -sd, -)" docker compose down --volumes
-TAI_VERSION=X.Y.Z docker compose pull
-TAI_VERSION=X.Y.Z docker compose up -d
-```
+# 1. Pull the new image and stop the app services. Postgres and Redis keep running.
+docker compose pull
+docker compose stop serve backend metrics
 
-This deletes the databases, the stored files, the installed plugins and the sandboxes' disks. `.env`,
-`config/` and a separate Langfuse stack stay. With the auth gate on, create the owner again as in
-[First run](#first-run); the old keys no longer work. Then install your plugins again.
+# 2. Apply the pending migrations, then rebuild the installed plugins for the new image.
+docker compose run --rm db-migrate
+docker compose run --rm --no-deps serve marketplace rebuild
+
+# 3. Start the new image, with the --profile options you started with before `up`.
+docker compose up -d
+
+# 4. Move every marketplace-installed plugin to its newest compatible version, and check them.
+docker compose exec serve tai marketplace upgrade --all
+docker compose exec serve tai marketplace installed
+```
 
 A network's subnet changes only when Compose creates the network: when the
 `.env` subnet keys (`TAI_DEFAULT_NETWORK_SUBNET`, `TAI_SANDBOX_CTRL_NETWORK_SUBNET`)
-are first set or changed, set them in `.env`, then, before step 1's `up -d`,
+are first set or changed, set them in `.env`, then, before the commands above,
 remove the stack in `compose/` with every profile enabled (volumes are kept), so
 the networks are recreated on them. A plain `docker compose down` leaves a
 profile's containers running and the networks they sit on in place.
@@ -356,51 +351,64 @@ profile's containers running and the networks they sit on in place.
 COMPOSE_PROFILES="$(docker compose config --profiles | paste -sd, -)" docker compose down
 ```
 
+**Why the plugins are rebuilt.** The plugins directory and the manifest are on
+persistent mounts (see [Persistence](#persistence)), so the installed plugins
+carry over. They were built against the old image, and the server refuses to
+start on an environment that does not match the image it runs. `tai marketplace
+rebuild` builds each one that does not match again, and prints one row per
+environment.
+
+**A plugin the new release does not support.** The rebuild leaves out a plugin
+whose `tai42-contract` range excludes the new contract and prints `left out` with
+the reason. While the manifest still names it, the server **refuses to start**:
+the process exits naming the module, its kind and the reason. Before step 3, remove
+the plugin and run the rebuild again; once the server runs, install a version that fits:
+
 ```sh
-cd compose
-# 1. Pull the new tag and recreate the containers. `up -d` runs the one-shot
-#    db-migrate service first: it applies any pending migrations (recorded in
-#    tai_schema_history) before serve/backend start, which gate on it.
-TAI_VERSION=X.Y.Z docker compose pull
-TAI_VERSION=X.Y.Z docker compose up -d
-
-# 2. Move every marketplace-installed plugin to its newest compatible version.
-docker compose exec serve tai marketplace upgrade --all
-
-# 3. Verify: every row's compat verdict and update availability.
-docker compose exec serve tai marketplace installed
+docker compose run --rm --no-deps serve marketplace uninstall <namespace>/<name> --offline
+docker compose run --rm --no-deps serve marketplace rebuild
 ```
 
-**Why the plugins survive the image swap.** A new tag replaces the container
-and, with it, the image's baked-in venv — but `TAI_PLUGINS_PREFIX` points at a
-mounted persistent directory outside the image, and the manifest holding each
-plugin's registration is likewise mounted (see [Persistence](#persistence)).
-Both halves of every marketplace install therefore carry over unchanged into
-the new container.
+`tai marketplace upgrade --all` moves every installed plugin to its newest
+version compatible with the running core and reports one outcome per plugin
+(`upgraded` / `up-to-date` / `no-compatible-version` / `failed`). Every running
+container loads the upgraded plugins in place, with no restart.
 
-**Why step 2 exists.** What carries over was installed against the OLD
-release's core, and the new release may ship a newer `tai42-contract`. A
-carried-over plugin whose declared contract range excludes the running contract
-cannot load, and because the manifest names it the new container **refuses to
-boot**: the process exits naming the module, its kind and the reason, rather
-than coming up without a plugin the manifest asked for. Fix or update the
-plugin, point the manifest at a working one, or remove it from the manifest,
-then boot again. `tai marketplace upgrade --all` keeps the installed set current so
-this does not arise: it moves every installed plugin onto its newest version
-compatible with the running core, re-patching the manifest and
-reloading as it goes, and reports one outcome per plugin (`upgraded` /
-`up-to-date` / `no-compatible-version` / `failed`). Each such reload is
-broadcast fleet-wide on the worker bus, so every running container re-imports
-the upgraded plugins in place — no restart is needed, and this holds for the
-very first install too: the prefix site dirs are appended to `sys.path` on every
-boot even while empty, and each in-place reload invalidates the import caches, so
-a freshly installed or upgraded plugin propagates live to running peers. The one
-exception is **router** and **middleware** plugins: their handlers and middleware
-stack are frozen into the ASGI app when the process builds, so a router or
-middleware plugin — net-new or an upgrade of an already-listed one — takes effect
-only when each pod/container restarts. Step 3's
-`tai marketplace installed` confirms the result: each row's compat verdict and
-update availability.
+### Start again with empty databases
+
+This deletes the databases, the stored files, the installed plugins and the sandboxes' disks. `.env`,
+`config/` and a separate Langfuse stack stay. An older backup may not restore into the new release,
+so first copy out what you will need to create again.
+
+1. Remove the stack with its volumes, while the checkout is still on the old release:
+
+   ```sh
+   cd compose
+   COMPOSE_PROFILES="$(docker compose config --profiles | paste -sd, -)" docker compose down --volumes
+   ```
+
+2. Move this checkout to the new release's tag, `vX.Y.Z`: an older compose file may set what the new
+   platform refuses. Set `TAI_VERSION=X.Y.Z` in `.env`, so every later `up` starts it too.
+3. Make the changes to `.env` and `config/` that the release notes name.
+4. Take out every plugin you installed from the marketplace: its code is gone, and the server does
+   not start while a setting names it. Set these back to the image's own until you have installed
+   the plugin again:
+   - in `config/manifest.yml`, remove the plugin's entries; a `storage_module` that names one goes
+     back to `tai42_storage_local`;
+   - in `.env`, `TAI_BACKEND_MODULE` goes back to `tai42_backend_arq`;
+   - in `config/.env`, take the plugin's provider (such as `accounts-postgres`) out of
+     `ACCESS_CONTROL_AUTH_PROVIDERS`, and remove the line if no other is left. With the auth gate
+     on, the manifest's `lifecycle_modules` must name `tai42_identity_redis.redis_api_key_provider`.
+5. Start the new release. Put the `--profile` options you started with before `up`, as in
+   `docker compose --profile minio up -d`:
+
+   ```sh
+   docker compose pull
+   docker compose up -d
+   ```
+
+6. With the auth gate on, create the owner again as in [First run](#first-run); the old keys no
+   longer work. Then install your plugins again and put their settings back.
 
 ## Building locally
 
