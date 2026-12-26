@@ -27,7 +27,7 @@ tai42-contract==40.1.0
 tai42-kit[langgraph-checkpoint-postgres,anthropic,google]==37.1.0
 tai42-toolbox[http,classifier]==8.0.1
 tai42-cli==32.0.1
-tai42-skeleton[toolbox,files]==63.1.0
+tai42-skeleton[toolbox,files]==63.1.1
 tai42-agents==19.0.1
 tai42-storage-local==8.0.1
 tai42-backend-arq==14.0.1
