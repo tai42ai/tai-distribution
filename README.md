@@ -373,7 +373,10 @@ docker compose run --rm --no-deps serve marketplace rebuild
 `tai marketplace upgrade --all` moves every installed plugin to its newest
 version compatible with the running core and reports one outcome per plugin
 (`upgraded` / `up-to-date` / `no-compatible-version` / `failed`). Every running
-container loads the upgraded plugins in place, with no restart.
+container loads the upgraded plugins in place, with no restart. The exception: a
+dependency with compiled code, or one the image also provides, and a plugin's
+modules outside its manifest rows where its own package is kept, stay as loaded
+until the process restarts; the log names what was kept.
 
 ### Start again with empty databases
 
