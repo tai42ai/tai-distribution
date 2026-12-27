@@ -160,9 +160,10 @@ def _document_text(seed: int, doc_kb: int) -> str:
 def _job(seed: int, doc_kb: int) -> int:
     from tai42_kit.utils.data.jq_worker import evaluate_cached_job
 
-    values = evaluate_cached_job(PROGRAM_KEY, _document_text(seed, doc_kb))
-    if values is None:
+    outcome = evaluate_cached_job(PROGRAM_KEY, _document_text(seed, doc_kb))
+    if outcome is None:
         raise ProbeError("the jq program is not in the worker's cache")
+    values, _library_files = outcome
     return len(values)
 
 
@@ -186,7 +187,8 @@ def _idle_rss() -> int:
 
 
 def run() -> None:
-    from tai42_kit.utils.data.jq_worker import JqSource, compile_job
+    from tai42_kit.utils.data.jq_library import NO_LIBRARY
+    from tai42_kit.utils.data.jq_worker import JqProgram, compile_job
 
     if not maps_library(_read("/proc/self/maps"), ALLOCATOR_LIBRARY):
         raise ProbeError(
@@ -201,7 +203,8 @@ def run() -> None:
         )
     print(f"burst: {THREADS} threads, {ROUNDS} x {JOBS} jobs of {DOC_KB} kB")
 
-    compile_job(PROGRAM_KEY, JqSource(expression=PROGRAM, prelude="", variables=()))
+    program = JqProgram(expression=PROGRAM, prelude="", variables=())
+    compile_job(NO_LIBRARY, PROGRAM_KEY, program)
     with ThreadPoolExecutor(max_workers=THREADS) as pool:
         gc.collect()
         base_kb = _status("VmRSS")
