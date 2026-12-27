@@ -63,7 +63,7 @@ default_routers: all
 
 # --- MCP servers ------------------------------------------------------------
 # The platform docs, mounted as an outside MCP server with no account; its tools
-# are platform tools named docs_<tool>. Set TAI_DOCS_MCP_URL in config/.env to
+# are platform tools named docs__<tool>. Set TAI_DOCS_MCP_URL in config/.env to
 # point the entry at another docs server (the single-colon ${VAR:default} form
 # as above).
 mcp:

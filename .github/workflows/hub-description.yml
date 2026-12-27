@@ -32,6 +32,11 @@ jobs:
             short-description: >-
               tai42 Claude Code sandbox session image: claude-agent-sdk, its
               claude CLI, git, curl, node and npm.
+          - repository: tai42/tai-sandbox-mcp
+            readme: docker/sandbox-images/mcp/DOCKERHUB-OVERVIEW.md
+            short-description: >-
+              tai42 command image for command connectors' MCP servers:
+              Python with uvx, Node.js with npx.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Sync the overview to Docker Hub
