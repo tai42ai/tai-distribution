@@ -43,7 +43,7 @@ def test_core_pins_reads_contract_and_kit():
 
 
 def test_core_pins_missing_kit_raises():
-    with pytest.raises(sel.ProbeError, match="missing a required core pin: tai42-kit"):
+    with pytest.raises(sel.AlignmentError, match="no tai42-kit pin found"):
         sel.core_pins("tai42-contract==14.0.0\n")
 
 

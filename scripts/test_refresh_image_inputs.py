@@ -1,13 +1,17 @@
-"""Tests for refresh_image_inputs: pin, studio-ref and e2e-ref recomputation from tags.
+"""Tests for refresh_image_inputs: recomputation of the four inputs from tags.
 
-GitHub and PyPI are replaced by in-memory fakes built from synthetic refs and
-release listings; no test touches the network or sleeps.
+GitHub, PyPI and the lock export are replaced by in-memory fakes built from
+synthetic refs, files and release listings; no test touches the network or sleeps.
 """
 
 from __future__ import annotations
 
+import urllib.error
+from pathlib import Path
+
 import pytest
 import refresh_image_inputs as refresh
+from export_lock_constraints import ExportError
 
 MONOREPO = "acme/tai42"
 STUDIO = "acme/tai-studio"
@@ -45,6 +49,35 @@ class FakeGitHub:
         if rest.startswith("tags/"):
             return self.tags[rest.removeprefix("tags/")]
         raise AssertionError(f"unexpected GitHub path {path}")
+
+
+class FakeRaw:
+    """Serves raw file contents by API path; an absent path is a 404."""
+
+    def __init__(self, files: dict[str, bytes]):
+        self.files = files
+
+    def __call__(self, path: str) -> bytes:
+        if path not in self.files:
+            raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
+        return self.files[path]
+
+
+def lock_files(tag: str, lock: str) -> dict[str, bytes]:
+    return {
+        f"repos/{MONOREPO}/contents/pyproject.toml?ref={tag}": b"",
+        f"repos/{MONOREPO}/contents/uv.lock?ref={tag}": lock.encode(),
+    }
+
+
+def fake_export(workspace: Path) -> str:
+    assert (workspace / "pyproject.toml").exists()
+    return (workspace / "uv.lock").read_text()
+
+
+# The lock at the commit that released contract 21.0.0 and skeleton 18.0.1.
+EXPORTED = "anyio==4.12.0\ntai42-contract==21.0.0\ntai42-skeleton==18.0.1\n"
+RAW_OK = FakeRaw(lock_files("tai42-contract-v21.0.0", EXPORTED))
 
 
 def releases(*versions: str, yanked: tuple[str, ...] = ()) -> dict:
@@ -277,22 +310,95 @@ def test_e2e_release_tag_fails_when_the_newest_is_not_a_plain_release():
         refresh.e2e_release_tag(tags, MONOREPO)
 
 
+# --- lock constraints ---------------------------------------------------------
+
+# Two release trains that moved one pinned package: its own tag alone holds the
+# pinned set, and the lock there moved a third-party version too.
+KIT_PINS = "tai42-contract==38.0.0\ntai42-kit[anthropic]==35.1.1\n"
+KIT_BEFORE = "langgraph-checkpoint==4.3.1\ntai42-contract==38.0.0\ntai42-kit==35.1.0\n"
+KIT_RELEASE = "langgraph-checkpoint==4.4.1\ntai42-contract==38.0.0\ntai42-kit==35.1.1\n"
+SKELETON_PINS = "tai42-contract==28.1.0\ntai42-skeleton[files]==34.1.1\n"
+SKELETON_BEFORE = (
+    "opentelemetry-api==1.44.0\ntai42-contract==28.1.0\ntai42-skeleton==34.1.0\n"
+)
+SKELETON_RELEASE = (
+    "opentelemetry-api==1.45.1\ntai42-contract==28.1.0\ntai42-skeleton==34.1.1\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("pins", "before", "after"),
+    [
+        (
+            KIT_PINS,
+            ("tai42-contract-v38.0.0", KIT_BEFORE),
+            ("tai42-kit-v35.1.1", KIT_RELEASE),
+        ),
+        (
+            SKELETON_PINS,
+            ("tai42-contract-v28.1.0", SKELETON_BEFORE),
+            ("tai42-skeleton-v34.1.1", SKELETON_RELEASE),
+        ),
+    ],
+)
+def test_lock_constraints_come_from_the_release_that_holds_every_pin(
+    pins, before, after
+):
+    raw = FakeRaw({**lock_files(*before), **lock_files(*after)})
+    out = refresh.lock_constraints(raw, MONOREPO, pins, fake_export)
+    assert out == (after[0], after[1])
+
+
+def test_lock_constraints_fail_when_no_release_holds_every_pin():
+    raw = FakeRaw(
+        {
+            **lock_files("tai42-contract-v38.0.0", KIT_BEFORE),
+            **lock_files(
+                "tai42-kit-v35.1.1", KIT_RELEASE.replace("38.0.0", "37.0.0")
+            ),
+        }
+    )
+    with pytest.raises(refresh.RefreshError) as excinfo:
+        refresh.lock_constraints(raw, MONOREPO, KIT_PINS, fake_export)
+    message = str(excinfo.value)
+    assert "tai42-contract-v38.0.0 lacks tai42-kit==35.1.1" in message
+    assert "tai42-kit-v35.1.1 lacks tai42-contract==38.0.0" in message
+
+
+def test_lock_constraints_fail_when_the_tag_serves_no_lock():
+    with pytest.raises(
+        refresh.RefreshError, match="pyproject.toml at tai42-contract-v38.0.0"
+    ):
+        refresh.lock_constraints(FakeRaw({}), MONOREPO, KIT_PINS, fake_export)
+
+
 # --- main ---------------------------------------------------------------------
 
 
-def _repo_files(tmp_path, pins=PINS, studio_ref=SHA_A, e2e_ref="tai42-e2e-v9.0.0"):
+STALE = "# an earlier export\n"
+
+
+def _repo_files(
+    tmp_path,
+    pins=PINS,
+    studio_ref=SHA_A,
+    e2e_ref="tai42-e2e-v9.0.0",
+    constraints=STALE,
+):
     pins_file = tmp_path / "pypi-requirements.txt"
     pins_file.write_text(pins)
     ref_file = tmp_path / "STUDIO_REF"
     ref_file.write_text(f"{studio_ref}\n")
     e2e_file = tmp_path / "E2E_REF"
     e2e_file.write_text(f"{e2e_ref}\n")
+    constraints_file = tmp_path / "pypi-constraints.txt"
+    constraints_file.write_text(constraints)
     argv = [
         "--monorepo", MONOREPO, "--studio-repo", STUDIO,
         "--pins", str(pins_file), "--studio-ref-file", str(ref_file),
-        "--e2e-ref-file", str(e2e_file),
+        "--e2e-ref-file", str(e2e_file), "--constraints", str(constraints_file),
     ]
-    return pins_file, ref_file, e2e_file, argv
+    return pins_file, ref_file, e2e_file, constraints_file, argv
 
 
 def _github(studio_tags, e2e_tags=("tai42-e2e-v9.0.0", "tai42-e2e-v9.1.0")):
@@ -318,11 +424,13 @@ PYPI_OK = {
 }
 
 
-def test_main_rewrites_all_three_inputs_together(tmp_path, capsys):
-    pins_file, ref_file, e2e_file, argv = _repo_files(tmp_path)
+def test_main_rewrites_all_four_inputs_together(tmp_path, capsys):
+    pins_file, ref_file, e2e_file, constraints_file, argv = _repo_files(tmp_path)
     rc = refresh.main(
         argv,
         github_get=_github([ref("v22.4.0", SHA_A), ref("v22.4.1", SHA_B)]),
+        github_raw=RAW_OK,
+        export=fake_export,
         pypi=FakePyPI(PYPI_OK),
         sleep=pytest.fail,
     )
@@ -330,6 +438,7 @@ def test_main_rewrites_all_three_inputs_together(tmp_path, capsys):
     assert "tai42-contract==21.0.0\n" in pins_file.read_text()
     assert ref_file.read_text() == f"{SHA_B}\n"
     assert e2e_file.read_text() == "tai42-e2e-v9.1.0\n"
+    assert constraints_file.read_text() == EXPORTED
     out = capsys.readouterr().out
     assert "tai42-contract: 20.0.0 -> 21.0.0" in out
     assert f"STUDIO_REF: {SHA_A} -> {SHA_B} (v22.4.1)" in out
@@ -338,12 +447,18 @@ def test_main_rewrites_all_three_inputs_together(tmp_path, capsys):
 
 def test_main_leaves_files_byte_identical_when_already_current(tmp_path, capsys):
     current = "tai42-contract==21.0.0\ntai42-skeleton[toolbox,files]==18.0.1\n"
-    pins_file, ref_file, e2e_file, argv = _repo_files(
-        tmp_path, pins=current, studio_ref=SHA_B, e2e_ref="tai42-e2e-v9.1.0"
+    pins_file, ref_file, e2e_file, constraints_file, argv = _repo_files(
+        tmp_path,
+        pins=current,
+        studio_ref=SHA_B,
+        e2e_ref="tai42-e2e-v9.1.0",
+        constraints=EXPORTED,
     )
     rc = refresh.main(
         argv,
         github_get=_github([ref("v22.4.1", SHA_B)]),
+        github_raw=RAW_OK,
+        export=fake_export,
         pypi=FakePyPI(PYPI_OK),
         sleep=pytest.fail,
     )
@@ -351,14 +466,19 @@ def test_main_leaves_files_byte_identical_when_already_current(tmp_path, capsys)
     assert pins_file.read_text() == current
     assert ref_file.read_text() == f"{SHA_B}\n"
     assert e2e_file.read_text() == "tai42-e2e-v9.1.0\n"
-    assert "E2E_REF" not in capsys.readouterr().out
+    assert constraints_file.read_text() == EXPORTED
+    out = capsys.readouterr().out
+    assert "E2E_REF" not in out
+    assert "constraints" not in out
 
 
 def test_main_writes_nothing_when_the_studio_side_fails(tmp_path, capsys):
-    pins_file, ref_file, e2e_file, argv = _repo_files(tmp_path)
+    pins_file, ref_file, e2e_file, constraints_file, argv = _repo_files(tmp_path)
     rc = refresh.main(
         argv,
         github_get=_github([ref("v1.0.0-rc.1", SHA_B)]),
+        github_raw=RAW_OK,
+        export=fake_export,
         pypi=FakePyPI(PYPI_OK),
         sleep=pytest.fail,
     )
@@ -367,13 +487,16 @@ def test_main_writes_nothing_when_the_studio_side_fails(tmp_path, capsys):
     assert pins_file.read_text() == PINS
     assert ref_file.read_text() == f"{SHA_A}\n"
     assert e2e_file.read_text() == "tai42-e2e-v9.0.0\n"
+    assert constraints_file.read_text() == STALE
 
 
 def test_main_writes_nothing_when_the_e2e_side_fails(tmp_path, capsys):
-    pins_file, ref_file, e2e_file, argv = _repo_files(tmp_path)
+    pins_file, ref_file, e2e_file, constraints_file, argv = _repo_files(tmp_path)
     rc = refresh.main(
         argv,
         github_get=_github([ref("v22.4.1", SHA_B)], e2e_tags=()),
+        github_raw=RAW_OK,
+        export=fake_export,
         pypi=FakePyPI(PYPI_OK),
         sleep=pytest.fail,
     )
@@ -382,18 +505,54 @@ def test_main_writes_nothing_when_the_e2e_side_fails(tmp_path, capsys):
     assert pins_file.read_text() == PINS
     assert ref_file.read_text() == f"{SHA_A}\n"
     assert e2e_file.read_text() == "tai42-e2e-v9.0.0\n"
+    assert constraints_file.read_text() == STALE
+
+
+def _failing_export(workspace: Path) -> str:
+    raise ExportError("uv export failed")
+
+
+@pytest.mark.parametrize(
+    ("raw", "export", "message"),
+    [
+        (FakeRaw({}), fake_export, "pyproject.toml at tai42-contract-v21.0.0"),
+        (RAW_OK, _failing_export, "uv export failed"),
+    ],
+)
+def test_main_writes_nothing_when_the_lock_side_fails(
+    tmp_path, capsys, raw, export, message
+):
+    pins_file, ref_file, e2e_file, constraints_file, argv = _repo_files(tmp_path)
+    rc = refresh.main(
+        argv,
+        github_get=_github([ref("v22.4.1", SHA_B)]),
+        github_raw=raw,
+        export=export,
+        pypi=FakePyPI(PYPI_OK),
+        sleep=pytest.fail,
+    )
+    assert rc == 1
+    out = capsys.readouterr().out
+    assert "::error::" in out
+    assert message in out
+    assert pins_file.read_text() == PINS
+    assert ref_file.read_text() == f"{SHA_A}\n"
+    assert e2e_file.read_text() == "tai42-e2e-v9.0.0\n"
+    assert constraints_file.read_text() == STALE
 
 
 def test_main_requires_the_repositories(tmp_path, capsys, monkeypatch):
     monkeypatch.delenv("MONOREPO", raising=False)
     monkeypatch.delenv("STUDIO_REPO", raising=False)
-    pins_file, ref_file, e2e_file, _ = _repo_files(tmp_path)
+    pins_file, ref_file, e2e_file, constraints_file, _ = _repo_files(tmp_path)
     rc = refresh.main(
         [
             "--pins", str(pins_file), "--studio-ref-file", str(ref_file),
-            "--e2e-ref-file", str(e2e_file),
+            "--e2e-ref-file", str(e2e_file), "--constraints", str(constraints_file),
         ],
         github_get=_github([]),
+        github_raw=FakeRaw({}),
+        export=fake_export,
         pypi=FakePyPI(PYPI_OK),
     )
     assert rc == 1

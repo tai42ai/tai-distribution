@@ -8,8 +8,9 @@
 # .trivyignore.yaml exception set), so a newly disclosed vulnerability surfaces
 # as a failed run.
 #
-# A red here means the published image needs a rebuild against a patched base;
-# it blocks no PR (this workflow has no push / PR trigger).
+# A red here means the published image needs a new build: against a patched base
+# for an OS package, with the fixed version among the image's pinned ones for a
+# library. It blocks no PR (this workflow has no push / PR trigger).
 #
 # Both published images are re-scanned: the platform image plus the pinned
 # session image (the claude runner).

@@ -15,6 +15,11 @@
 # package missing a wheel must fail the build loudly rather than fall back to a
 # source build.
 #
+# Third-party versions are not set here: docker/pypi-constraints.txt holds them,
+# and every pin's requirements must accept them. It also names the version of each
+# package below at the release it is exported from, so a pin moved alone does not
+# resolve.
+#
 # The minimal core: the platform packages, the agents plugin, and the baked
 # reference providers (local storage, arq backend, redis identity, and both
 # sandbox providers).

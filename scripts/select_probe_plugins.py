@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Derive the constraint-probe plugin versions from the image's pinned core.
 
-The release image sets PIP_CONSTRAINT/UV_CONSTRAINT to a constraints file of its
-own first-party core versions, so a plugin that needs a different core major is
-refused by the resolver instead of silently downgrading the core. CI proves that
-with two probes against a real marketplace plugin: one version the constraint
-must ADMIT (its tai42-contract and tai42-kit requirements contain the image's
-pinned versions) and one older version the constraint must REFUSE (its
-requirements exclude them). Those two versions move every time the core majors
-bump, so they are derived here from the manifest's pinned core and the plugin's
-published metadata instead of hand-kept in the workflow.
+The release image sets PIP_CONSTRAINT/UV_CONSTRAINT to a constraints file of the
+versions it holds, so a plugin that needs a different core major is refused by the
+resolver instead of silently downgrading the core. CI proves that with two
+probes against a real marketplace plugin: one version the constraint must ADMIT
+(its tai42-contract and tai42-kit requirements contain the image's pinned
+versions) and one older version the constraint must REFUSE (its requirements
+exclude them). Those two versions move every time the core majors bump, so they
+are derived here from the manifest's pinned core and the plugin's published
+metadata instead of hand-kept in the workflow.
 
 Reads the tai42-contract and tai42-kit `==` pins from the image manifest
 (docker/pypi-requirements.txt), queries the plugin's PyPI JSON for every
@@ -46,7 +46,7 @@ from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.version import InvalidVersion, Version
 
-import derive_constraints
+from check_image_alignment import AlignmentError, contract_pin
 
 _PYPI = "https://pypi.org/pypi"
 _FETCH_ATTEMPTS = 5
@@ -68,16 +68,7 @@ def _normalize(name: str) -> str:
 
 def core_pins(manifest_text: str) -> tuple[str, str]:
     """Return the (tai42-contract, tai42-kit) `==` pins from the image manifest."""
-    pins: dict[str, str] = {}
-    for line in derive_constraints.parse_manifest(manifest_text):
-        name, version = line.split("==", 1)
-        pins[name] = version
-    missing = [name for name in _CORE if name not in pins]
-    if missing:
-        raise ProbeError(
-            f"manifest is missing a required core pin: {', '.join(missing)}"
-        )
-    return pins[_CONTRACT], pins[_KIT]
+    return contract_pin(manifest_text, _CONTRACT), contract_pin(manifest_text, _KIT)
 
 
 def _core_specifiers(requires_dist: list[str] | None) -> dict[str, SpecifierSet]:
@@ -230,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
         accept, refuse = select_probe_versions(
             catalog, pinned_contract, pinned_kit, args.plugin
         )
-    except (ProbeError, OSError) as exc:
+    except (ProbeError, AlignmentError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print(f"accept={accept}")

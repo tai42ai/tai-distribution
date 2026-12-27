@@ -23,6 +23,10 @@ pins every first-party `tai42-*` package.
 
 - `docker/Dockerfile` — multi-stage image (`SOURCE=local | pypi`)
 - `docker/STUDIO_REF` — tai-studio commit SHA the release image builds from
+- `docker/pypi-requirements.txt` — the `tai42-*` pins the release image installs
+- `docker/pypi-constraints.txt` — the version of every third-party package, the
+  export of the monorepo's `uv.lock` at the release that holds every pin; written
+  by the refresh workflow, never by hand
 - `docker/E2E_REF` — tai42-e2e suite tag the e2e gate runs and the image's
   `ai.tai42.e2e.ref` label records
 - `.github/actions/e2e-gate/` — the e2e gate the release and CI run against the

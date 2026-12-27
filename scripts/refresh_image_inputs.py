@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Recompute the release image's three inputs from the newest release tags.
+"""Recompute the release image's four inputs from the newest release tags.
 
-The release image is built from three files that must move together:
+The release image is built from four files that must move together:
 
 - `docker/pypi-requirements.txt` — exact `tai42-<name>[extras]==<version>` pins.
   The target per package is the newest stable release tag
@@ -15,6 +15,10 @@ The release image is built from three files that must move together:
 - `docker/E2E_REF` — the newest stable `tai42-e2e-v<major>.<minor>.<patch>`
   release tag in the monorepo: the e2e suite the release pipeline runs against
   the image, recorded as the image's `ai.tai42.e2e.ref` label.
+- `docker/pypi-constraints.txt` — the export (export_lock_constraints.py) of the
+  monorepo's `uv.lock` at the release that holds every pinned version: the
+  third-party versions the pinned packages were tested on together. A release
+  need not move every package, so it is the tag of the package released last.
 
 All inputs are always recomputed from tags, never from the event that started
 the run, so any run produces the same consistent set and a newer run supersedes
@@ -22,9 +26,10 @@ an older one losslessly.
 
 Every failure exits non-zero with a `::error::` line: a pinned package with no
 release tag, a tagged version PyPI never serves, a studio repository with no
-stable release tag, a tag that does not resolve to a 40-hex commit sha, or a
-monorepo with no stable tai42-e2e release tag. Nothing is skipped silently and
-no file is written unless every input resolved.
+stable release tag, a tag that does not resolve to a 40-hex commit sha, a
+monorepo with no stable tai42-e2e release tag, no release whose lock holds every
+pin, or a lock that cannot be read or exported. Nothing is skipped silently and no file is written unless
+every input resolved.
 """
 
 from __future__ import annotations
@@ -34,6 +39,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -42,6 +48,7 @@ from pathlib import Path
 from typing import Any
 
 from check_e2e_ref import is_e2e_ref
+from export_lock_constraints import ExportError, export_constraints
 
 USER_AGENT = "tai-distribution-refresh-image-inputs"
 PYPI_DEADLINE = 600  # seconds to wait for PyPI's index per package
@@ -52,9 +59,12 @@ MONOREPO_TAG = re.compile(r"^refs/tags/(tai42-[a-z0-9-]+)-v(\S+)$")
 STUDIO_TAG = re.compile(r"^refs/tags/v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 E2E_COMPONENT = "tai42-e2e"
+LOCK_FILES = ("pyproject.toml", "uv.lock")  # all the export reads
 
 VersionKey = tuple[tuple[int, ...], int]
 GitHubGet = Callable[[str], Any]
+GitHubRaw = Callable[[str], bytes]
+Export = Callable[[Path], str]
 PyPIGet = Callable[[str], "dict[str, Any] | None"]
 
 
@@ -226,18 +236,65 @@ def e2e_release_tag(tags: dict[str, tuple], monorepo: str) -> str:
     return tag
 
 
+def lock_constraints(
+    github_raw: GitHubRaw, monorepo: str, pins: str, export: Export
+) -> tuple[str, str]:
+    """(tag, constraints text) of the pinned release whose lock holds every pin."""
+    matches = [m for line in pins.splitlines() if (m := PIN.match(line.strip()))]
+    pinned = [(m.group(1), m.group(3)) for m in matches]
+    refused = []
+    for package, version in pinned:
+        tag = f"{package}-v{version}"
+        text = export_at(github_raw, monorepo, tag, export)
+        held = set(text.splitlines())
+        lacks = [pin for n, v in pinned if (pin := f"{n}=={v}") not in held]
+        if not lacks:
+            return tag, text
+        refused.append(f"{tag} lacks {', '.join(lacks)}")
+    raise RefreshError(
+        f"no release in {monorepo} holds every pin in its uv.lock: {'; '.join(refused)}"
+    )
+
+
+def export_at(github_raw: GitHubRaw, monorepo: str, tag: str, export: Export) -> str:
+    """The constraints text of the monorepo's lock at `tag`."""
+    with tempfile.TemporaryDirectory() as workspace:
+        for name in LOCK_FILES:
+            try:
+                content = github_raw(f"repos/{monorepo}/contents/{name}?ref={tag}")
+            except urllib.error.URLError as err:
+                raise RefreshError(f"{name} at {tag} in {monorepo}: {err}") from err
+            (Path(workspace) / name).write_bytes(content)
+        return export(Path(workspace))
+
+
+def github_request(token: str, path: str, accept: str) -> urllib.request.Request:
+    return urllib.request.Request(
+        f"https://api.github.com/{path}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": accept,
+            "User-Agent": USER_AGENT,
+        },
+    )
+
+
 def github_getter(token: str) -> GitHubGet:
     def get(path: str) -> Any:
-        req = urllib.request.Request(
-            f"https://api.github.com/{path}",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Accept": "application/vnd.github+json",
-                "User-Agent": USER_AGENT,
-            },
-        )
+        req = github_request(token, path, "application/vnd.github+json")
         with urllib.request.urlopen(req, timeout=30) as resp:
             return json.load(resp)
+
+    return get
+
+
+def github_raw_getter(token: str) -> GitHubRaw:
+    """Reads a file's bytes: the JSON media type serves no content above 1 MB."""
+
+    def get(path: str) -> bytes:
+        req = github_request(token, path, "application/vnd.github.raw+json")
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return resp.read()
 
     return get
 
@@ -263,6 +320,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--pins", default="docker/pypi-requirements.txt")
     parser.add_argument("--studio-ref-file", default="docker/STUDIO_REF")
     parser.add_argument("--e2e-ref-file", default="docker/E2E_REF")
+    parser.add_argument("--constraints", default="docker/pypi-constraints.txt")
     return parser.parse_args(argv)
 
 
@@ -270,6 +328,8 @@ def main(
     argv: list[str] | None = None,
     *,
     github_get: GitHubGet | None = None,
+    github_raw: GitHubRaw | None = None,
+    export: Export = export_constraints,
     pypi: PyPIGet = pypi_get,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.time,
@@ -280,11 +340,12 @@ def main(
             raise RefreshError("--monorepo is required (or set MONOREPO)")
         if not args.studio_repo:
             raise RefreshError("--studio-repo is required (or set STUDIO_REPO)")
-        if github_get is None:
+        if github_get is None or github_raw is None:
             token = os.environ.get("GH_TOKEN")
             if not token:
                 raise RefreshError("GH_TOKEN is required to read release tags")
-            github_get = github_getter(token)
+            github_get = github_get or github_getter(token)
+            github_raw = github_raw or github_raw_getter(token)
 
         tags = tagged_latest(github_get, args.monorepo)
         pins_path = Path(args.pins)
@@ -308,13 +369,21 @@ def main(
         current_e2e = e2e_path.read_text(encoding="utf-8").strip()
         if e2e_ref != current_e2e:
             print(f"E2E_REF: {current_e2e} -> {e2e_ref}")
-    except RefreshError as exc:
+
+        lock_tag, constraints = lock_constraints(
+            github_raw, args.monorepo, pins, export
+        )
+        constraints_path = Path(args.constraints)
+        if constraints != constraints_path.read_text(encoding="utf-8"):
+            print(f"{constraints_path.name}: exported from uv.lock at {lock_tag}")
+    except (RefreshError, ExportError) as exc:
         print(f"::error::{exc}")
         return 1
 
     pins_path.write_text(pins, encoding="utf-8")
     ref_path.write_text(f"{sha}\n", encoding="utf-8")
     e2e_path.write_text(f"{e2e_ref}\n", encoding="utf-8")
+    constraints_path.write_text(constraints, encoding="utf-8")
     return 0
 
 
