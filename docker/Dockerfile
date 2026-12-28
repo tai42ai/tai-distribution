@@ -12,8 +12,10 @@
 #   pypi   — release build (studio built from tai42ai/tai-studio at STUDIO_REF;
 #            tai42-* installed from PyPI at the exact pins in
 #            docker/pypi-requirements.txt, binary wheels only).
+# Either way every third-party package is installed at the version the tai42/
+# monorepo's uv.lock holds, the version its tests run on.
 ARG SOURCE=pypi
-ARG VERSION=9.0.0 # x-release-please-version
+ARG VERSION=10.0.0 # x-release-please-version
 ARG STUDIO_REF
 
 # ---------------------------------------------------------------------------
@@ -141,24 +143,13 @@ COPY --from=siblings --exclude=.git --exclude=.venv --exclude=**/__pycache__ --e
 COPY --from=siblings --exclude=.git --exclude=.venv --exclude=**/__pycache__ --exclude=.env --exclude=**/.env --exclude=.env.* --exclude=**/.env.* --exclude=build --exclude=dist --exclude=**/*.egg-info tai42/plugins/identity-redis/  /src/identity-redis/
 COPY --from=siblings --exclude=.git --exclude=.venv --exclude=**/__pycache__ --exclude=.env --exclude=**/.env --exclude=.env.* --exclude=**/.env.* --exclude=build --exclude=dist --exclude=**/*.egg-info tai42/plugins/sandbox-docker/  /src/sandbox-docker/
 COPY --from=siblings --exclude=.git --exclude=.venv --exclude=**/__pycache__ --exclude=.env --exclude=**/.env --exclude=.env.* --exclude=**/.env.* --exclude=build --exclude=dist --exclude=**/*.egg-info tai42/plugins/sandbox-local/   /src/sandbox-local/
-# --refresh revalidates every package's index metadata against PyPI on each
-# build, so a third-party dependency resolves to the current latest (a security
-# fix included) instead of a snapshot cached from an earlier build; the cache
-# mount stays to save re-downloading wheels, not to serve stale metadata. The
-# msgpack/setuptools floors hold those transitive versions above the CVEs the
-# image vulnerability gate (HIGH, fixed-only) refuses; the pip floor does the same
-# for the venv's pip, which ensurepip seeds at the version the base interpreter
-# bundles, so its vendored copies (certifi among them) are the current release's.
-# The multidict<7 and python-dateutil<3 ceilings hold those transitives on the
-# lines plugins accept: the marketplace installs plugins with `pip install
-# --prefix`, which can only add packages beside this venv and never replace one
-# inside it, so a plugin's dependency closure must accept the versions held here.
-# The async AWS client library (aiobotocore) caps multidict below 7 and
-# python-dateutil below 3 at every release, while nothing in this image needs
-# either newer line, so both are held to keep those plugins installable. Both
-# venv flavors carry all five pins.
+# The checkout's uv.lock owns every third-party version, the venv's own pip
+# included: its export is the install's constraints file.
+COPY --from=siblings tai42/pyproject.toml tai42/uv.lock /monorepo/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --refresh --no-sources \
+    --mount=type=bind,source=scripts/export_lock_constraints.py,target=/tmp/export_lock_constraints.py \
+    python /tmp/export_lock_constraints.py /monorepo > /tmp/pypi-constraints.txt \
+ && uv pip install --no-sources -c /tmp/pypi-constraints.txt \
       /src/contract \
       "/src/kit[langgraph-checkpoint-postgres,anthropic,google]" \
       "/src/toolbox[http,classifier]" \
@@ -169,18 +160,17 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       /src/backend-arq \
       /src/identity-redis \
       /src/sandbox-docker \
-      /src/sandbox-local \
-      "msgpack>=1.2.3" \
-      "setuptools>=78.1.1" \
-      "pip>=26.3" \
-      "multidict<7" \
-      "python-dateutil<3"
+      /src/sandbox-local
 
 # Release install: the first-party set comes from docker/pypi-requirements.txt,
 # which pins EACH package to its own version. Packages release independently, so
 # a single shared version is not expressible — a fix to one plugin bumps that
 # plugin alone. That file is the image's manifest of contents; the VERSION
-# build-arg names the IMAGE, never its contents.
+# build-arg names the IMAGE, never its contents. Every third-party version, the
+# venv's own pip included, comes from docker/pypi-constraints.txt, the export of
+# the monorepo's uv.lock: a pin that needs another version fails the build. The
+# export names the monorepo's own packages too, so pins and constraints of two
+# different releases fail it as well.
 #
 # Wheels only, with a named carve-out for the three transitive dependencies that
 # publish no wheel in any release — jinja2schema, odfpy and crontab, all sdist
@@ -198,28 +188,21 @@ ARG VERSION
 # resolvable there is still invisible here.
 ARG PYPI_PROPAGATION_ATTEMPTS=10
 ARG PYPI_PROPAGATION_SLEEP=60
-COPY docker/pypi-requirements.txt /tmp/pypi-requirements.txt
+COPY docker/pypi-requirements.txt docker/pypi-constraints.txt /tmp/
 # --refresh revalidates every package's simple-index metadata against PyPI on
-# each build — first-party and third-party alike — so the install never reuses a
-# cached index snapshot that predates a newly published version: a first-party
-# release pushed seconds earlier, or a third-party security fix. The cache mount
-# stays to save re-downloading wheels whose hashes still match, not to serve
-# stale metadata. Retry across the propagation window so a still-propagating
-# publish waits instead of failing the build; a genuinely unsatisfiable pin still
-# reds. Wheels only, with the sdist-only carve-out for the three pure-Python
-# transitive deps (jinja2schema, odfpy, crontab) that publish no wheel. The
-# msgpack/setuptools/pip floors and the multidict and python-dateutil ceilings
-# match the dev install.
+# each build, so the install never reuses a cached index snapshot that predates a
+# first-party release pushed seconds earlier. The cache mount stays to save
+# re-downloading wheels whose hashes still match, not to serve stale metadata.
+# Retry across the propagation window so a still-propagating publish waits
+# instead of failing the build; a genuinely unsatisfiable pin still reds. Wheels
+# only, with the sdist-only carve-out for the three pure-Python transitive deps
+# (jinja2schema, odfpy, crontab) that publish no wheel.
 RUN --mount=type=cache,target=/root/.cache/uv \
     set -eu; \
     for attempt in $(seq 1 "$PYPI_PROPAGATION_ATTEMPTS"); do \
       if uv pip install --refresh --only-binary=:all: --no-binary=jinja2schema,odfpy,crontab \
           -r /tmp/pypi-requirements.txt \
-          "msgpack>=1.2.3" \
-          "setuptools>=78.1.1" \
-          "pip>=26.3" \
-          "multidict<7" \
-          "python-dateutil<3"; then \
+          -c /tmp/pypi-constraints.txt; then \
         exit 0; \
       fi; \
       echo "install attempt $attempt failed; PyPI's index may still be propagating a fresh publish" >&2; \
@@ -316,14 +299,14 @@ ENV VIRTUAL_ENV=/opt/tai/venv \
 COPY --from=venv   /opt/tai/venv        /opt/tai/venv
 COPY --from=studio /studio/apps/studio/dist /opt/tai/studio-dist
 
-# Ship the venv's own first-party core versions as a pip/uv constraints file and
+# Ship the version of every package of the venv as a pip/uv constraints file and
 # hold every pip/uv-pip install into the venv to them: an install that would
-# move a core package off the image's version is refused loudly by the resolver
-# instead of silently downgrading the core. The file is derived from the venv
-# itself (the tai42-* distributions just copied in), so it equals the installed
-# versions by construction; it is root-owned and world-readable, and the env
-# vars — not a file permission — are what every shell, the entrypoint process,
-# and a derived image's build inherit, so even a root pip honours it.
+# move a package off the image's version, first-party or third-party, is refused
+# loudly by the resolver instead of silently replacing it. The file is derived
+# from the venv itself (the distributions just copied in), so it equals the
+# installed versions by construction; it is root-owned and world-readable, and
+# the env vars — not a file permission — are what every shell, the entrypoint
+# process, and a derived image's build inherit, so even a root pip honours it.
 RUN --mount=type=bind,source=scripts/derive_constraints.py,target=/tmp/derive_constraints.py \
     python /tmp/derive_constraints.py > /opt/tai/constraints.txt \
  && chmod 0644 /opt/tai/constraints.txt

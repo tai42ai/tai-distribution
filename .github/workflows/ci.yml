@@ -160,8 +160,11 @@ jobs:
   # which requires contract>=4.1,<5 + kit>=3.6,<4) is unsatisfiable. That clash is
   # otherwise only discovered deep inside the Dockerfile's pip install — a slow,
   # confusing red image build. Resolving the manifest here fails fast and loud on
-  # any conflicting/unsatisfiable pin, and build-image is gated on it so a stale or
-  # self-contradicting manifest can never reach the image build.
+  # any conflicting/unsatisfiable pin, one that docker/pypi-constraints.txt (the
+  # third-party versions of the monorepo's uv.lock) does not satisfy included, and
+  # build-image is gated on it so a stale or self-contradicting manifest can never
+  # reach the image build. The resolution is the set the image must hold:
+  # build-image compares the built image with it.
   resolve-manifest:
     needs: [reuse, changes]
     if: ${{ needs.reuse.outputs.should_skip != 'true' && needs.changes.outputs.version_only != 'true' }}
@@ -176,7 +179,7 @@ jobs:
         # without needing the interpreter installed.
         # Output to the runner temp dir, NOT /dev/null: uv writes the result via an
         # atomic temp file created NEXT TO the output path, and /dev is not writable
-        # (Permission denied). We only care that resolution succeeds; the file is discarded.
+        # (Permission denied).
         # refresh-image-inputs can open its PR seconds after the fleet publishes, before PyPI's
         # index has propagated the fresh versions everywhere ("No matching distribution
         # for tai42-...==X"). Retry so that transient propagation lag self-heals; a
@@ -184,13 +187,12 @@ jobs:
         # (10 attempts, 60s apart). --refresh refreshes uv's cache so every attempt
         # re-queries the simple index for every package in the manifest instead of
         # replaying a snapshot taken before the publish landed. This is a metadata-only
-        # resolve (no wheel downloads); the image build likewise refreshes every
-        # package's index metadata so it resolves the same current versions this
-        # check does.
+        # resolve (no wheel downloads).
         run: |
           set -euo pipefail
           for attempt in $(seq 1 "${PYPI_PROPAGATION_ATTEMPTS}"); do
-            if uv pip compile --refresh --python-version 3.13 --quiet docker/pypi-requirements.txt -o "$RUNNER_TEMP/manifest-resolve-check.txt"; then
+            if uv pip compile --refresh --python-version 3.13 --python-platform linux --quiet --no-header --no-annotate \
+                -c docker/pypi-constraints.txt docker/pypi-requirements.txt -o "$RUNNER_TEMP/expected-image-set.txt"; then
               exit 0
             fi
             echo "resolve attempt ${attempt} failed; PyPI's index may still be propagating a fresh publish"
@@ -198,8 +200,13 @@ jobs:
               sleep "${PYPI_PROPAGATION_SLEEP}"
             fi
           done
-          echo "::error::docker/pypi-requirements.txt did not resolve after ${PYPI_PROPAGATION_ATTEMPTS} attempts"
+          echo "::error::docker/pypi-requirements.txt did not resolve under docker/pypi-constraints.txt after ${PYPI_PROPAGATION_ATTEMPTS} attempts"
           exit 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: expected-image-set
+          path: ${{ runner.temp }}/expected-image-set.txt
+          if-no-files-found: error
 
   # Build the release-shaped image (SOURCE=pypi) for amd64 and scan it. Never
   # SOURCE=local: a hosted runner checks out only this repository, so the
@@ -343,8 +350,8 @@ jobs:
             echo "${plugin} ${accept} ${refuse}" >> "$RUNNER_TEMP/probe-versions.txt"
             echo "${plugin}: accept=${accept} refuse=${refuse}"
           done
-      # The image sets PIP_CONSTRAINT/UV_CONSTRAINT to a constraints file of its
-      # own core versions, so a plugin that needs a different core major is
+      # The image sets PIP_CONSTRAINT/UV_CONSTRAINT to a constraints file of the
+      # versions it holds, so a plugin that needs a different core major is
       # refused loudly by the resolver instead of silently downgrading the core.
       # The direct-into-venv install doors are all root: a derived image installs
       # under `USER root` (README) and an interactive `pip3 install` in a running
@@ -441,15 +448,19 @@ jobs:
           print("installed", *sys.argv[1:], "in", build.path)
           ' "${pins[@]}"
       # The shipped constraints file is derived from the venv at build; assert it
-      # equals the release manifest's extras-stripped pins so a drift between what
-      # the image holds and docker/pypi-requirements.txt reds here.
-      - name: Shipped constraints file equals the manifest pins
+      # equals the set resolve-manifest resolved, so a package of the image that is
+      # not at its pinned or locked version reds here by name.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: expected-image-set
+          path: ${{ runner.temp }}
+      - name: Shipped constraints file equals the manifest's resolution under the lock
         run: |
           set -euo pipefail
-          docker run --rm --entrypoint cat ${{ env.IMAGE_REF }} /opt/tai/constraints.txt > shipped-constraints.txt
-          python3 scripts/derive_constraints.py --manifest docker/pypi-requirements.txt > manifest-constraints.txt
-          diff -u manifest-constraints.txt shipped-constraints.txt
-          echo "shipped /opt/tai/constraints.txt equals the manifest pins"
+          docker run --rm --entrypoint cat ${{ env.IMAGE_REF }} /opt/tai/constraints.txt | LC_ALL=C sort > shipped-constraints.txt
+          LC_ALL=C sort "$RUNNER_TEMP/expected-image-set.txt" > expected-constraints.txt
+          diff -u expected-constraints.txt shipped-constraints.txt
+          echo "shipped /opt/tai/constraints.txt equals the manifest's resolution under the lock"
       # Fail on FIXABLE critical/high only (--ignore-unfixed): unfixed base-image
       # CVEs must not block a PR forever. The checked-in .trivyignore.yaml carries
       # the justified, scoped exceptions (passed via trivyignores because the YAML
