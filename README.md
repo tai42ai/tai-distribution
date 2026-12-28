@@ -147,25 +147,23 @@ FROM docker.io/tai42/tai:latest
 # install, then drop back to the non-root runtime user. Use `python -m pip`
 # (the venv interpreter is first on PATH; a bare `pip` would be the base
 # image's system pip and install outside the venv, where the server never
-# looks). The base image sets PIP_CONSTRAINT/UV_CONSTRAINT to its own
-# contract/kit/skeleton/cli versions, so this install is held to them: an
-# incompatible plugin is refused loudly by the resolver, never installed by
-# downgrading or upgrading the core.
+# looks). The base image sets PIP_CONSTRAINT/UV_CONSTRAINT to the version of
+# every package it holds, so this install is held to them: an incompatible
+# plugin is refused loudly by the resolver, never installed by moving a package
+# of the image.
 USER root
 RUN python -m pip install tai42-channel-slack tai42-storage-s3
 USER tai
 ```
 
-The base image sets `PIP_CONSTRAINT`/`UV_CONSTRAINT` to a constraints file of its
-own first-party core versions, so any `python -m pip install` — here, or run by hand in a
-container — that would move `tai42-contract`, `tai42-kit`, `tai42-skeleton`,
-`tai42-cli`, or any other `tai42-*` package the image ships off the image's version is
-refused by the resolver rather than silently downgrading or upgrading the core and breaking
-the server. The constraints file pins the first-party `tai42-*` core only, not
-the third-party packages the image ships, so a plugin's dependency closure must
-still accept the third-party versions the image already holds. After a manual or
-derived-image install, run `python -m pip check` to confirm the environment is
-consistent.
+The base image sets `PIP_CONSTRAINT`/`UV_CONSTRAINT` to a constraints file,
+`/opt/tai/constraints.txt`, with the version of every package it holds: the
+`tai42-*` packages and the third-party ones, which are the versions the platform
+is tested on. Any `python -m pip install` — here, or run by hand in a container —
+that would move one of them is refused by the resolver, which names the
+constraint, so a plugin's dependency closure must accept the versions the image
+holds. After a manual or derived-image install, run `python -m pip check` to
+confirm the environment is consistent.
 
 Then reference the added plugins from your `manifest.yml`.
 
@@ -452,6 +450,16 @@ The same refresh keeps `docker/E2E_REF` on the newest stable tai42-e2e release
 tag, and the alignment check also fails when that tag is not one the monorepo
 serves.
 
+The version of every third-party package comes from `docker/pypi-constraints.txt`,
+the export of the monorepo's `uv.lock` at the release that holds every pinned
+version (`scripts/export_lock_constraints.py`), so the image runs the versions
+the platform's tests ran on. The export names the monorepo's own packages too, so
+pins of another release than the list's do not resolve. The same refresh writes
+it in the same pull request; a third-party version is changed in the monorepo's
+lock, never here. CI resolves the pins under it and fails when the built image
+holds any other version. A dev
+build takes the versions from the `uv.lock` of the local `tai42/` checkout.
+
 Before a release pushes an arch of the platform image, the e2e gate
 (`.github/actions/e2e-gate`) runs the suite the image's label names against the
 scanned image on that arch's native runner; a failed test, or a run in which no
@@ -573,7 +581,7 @@ edit from the UI must therefore not be set in the compose file.
 
 Some settings cannot change in-process: each declares that a change needs a
 fresh process (its `recycle` reload class, for example
-`JQ_COMPILED_CACHE_SOURCE_BYTES` or a plugin field declared `"reload": "recycle"`).
+`JQ_COMPILED_CACHE_BYTES` or a plugin field declared `"reload": "recycle"`).
 The bus URLs and the config mode are never saved through the app at all: in this
 bundle the compose file sets them, so they change only by editing it and
 recreating the containers. A saved change that touches a recycle-class setting

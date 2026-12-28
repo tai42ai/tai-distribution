@@ -10,13 +10,12 @@
 # every other advisory still fail the gate. Re-check when the image's pip version
 # moves.
 vulnerabilities:
-  # pip's vendored setuptools/pkg_resources (70.3.0); the image's own setuptools is >= 78.1.1.
+  # pip's vendored setuptools/pkg_resources (70.3.0).
   - id: CVE-2025-47273
     purls:
       - pkg:pypi/setuptools@70.3.0
     statement: >-
-      Accepted only for pip's vendored setuptools under pip/_vendor. The image's
-      own setuptools is >= 78.1.1.
+      Accepted only for pip's vendored setuptools under pip/_vendor.
 
 # Secrets: the gcp-service-account rule matches the JSON type field of a service
 # account file on its own. The anthropic SDK's docstrings for the Managed Agents

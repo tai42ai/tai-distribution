@@ -15,6 +15,11 @@
 # package missing a wheel must fail the build loudly rather than fall back to a
 # source build.
 #
+# Third-party versions are not set here: docker/pypi-constraints.txt holds them,
+# and every pin's requirements must accept them. It also names the version of each
+# package below at the release it is exported from, so a pin moved alone does not
+# resolve.
+#
 # The minimal core: the platform packages, the agents plugin, and the baked
 # reference providers (local storage, arq backend, redis identity, and both
 # sandbox providers).
@@ -23,14 +28,14 @@
 # image, and is deliberately NOT listed here. This set MUST
 # stay identical to the venv-local install set in docker/Dockerfile — the image
 # ships one roster regardless of SOURCE.
-tai42-contract==42.0.0
-tai42-kit[langgraph-checkpoint-postgres,anthropic,google]==39.0.0
-tai42-toolbox[http,classifier]==9.0.2
-tai42-cli==34.0.0
-tai42-skeleton[toolbox,files]==65.0.0
-tai42-agents==20.0.1
-tai42-storage-local==9.0.1
-tai42-backend-arq==15.0.1
-tai42-identity-redis==8.0.1
-tai42-sandbox-docker==6.0.1
-tai42-sandbox-local==5.0.1
+tai42-contract==42.1.0
+tai42-kit[langgraph-checkpoint-postgres,anthropic,google]==40.0.0
+tai42-toolbox[http,classifier]==9.1.0
+tai42-cli==34.1.0
+tai42-skeleton[toolbox,files]==66.0.0
+tai42-agents==20.0.2
+tai42-storage-local==9.0.2
+tai42-backend-arq==15.1.0
+tai42-identity-redis==8.0.2
+tai42-sandbox-docker==6.0.2
+tai42-sandbox-local==5.0.2

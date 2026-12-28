@@ -30,12 +30,18 @@ updates:
       - dependency-name: python
         update-types:
           ["version-update:semver-major", "version-update:semver-minor"]
+  # Only the first-party pins move here: docker/pypi-constraints.txt beside them is
+  # the export of the monorepo's uv.lock, written by refresh-image-inputs.yml.
   - package-ecosystem: pip
     directory: /docker
     schedule:
       interval: daily
     commit-message:
       prefix: fix
+    exclude-paths:
+      - "pypi-constraints.txt"
+    allow:
+      - dependency-name: "tai42-*"
     groups:
       first-party:
         patterns:
