@@ -225,11 +225,12 @@ picks **exactly one** of two mutually exclusive modes:
   mounted into serve+backend) for a persistent workspace to survive a restart or node
   move.
   Running the coding agent in host mode is an **operator prerequisite**: the
-  operator installs the coding runtime into the `python3` on the host's `PATH` —
-  the `claude-agent-sdk` wheel, which bundles the Claude Code CLI, at the **same
-  pinned SDK version** the session image carries (below), with `mcp==1.30.0`
-  beside it; the agent refuses to start on any other SDK version. The base server
-  image deliberately omits it to stay lean.
+  operator installs the coding runtime into the `python3` a session finds, the
+  first on `SANDBOX_LOCAL_BASE_PATH` (default `/usr/local/bin:/usr/bin:/bin`), not
+  on the server's own `PATH` — the `claude-agent-sdk` wheel, which bundles the
+  Claude Code CLI, at the **same pinned SDK version** the session image carries
+  (below), with `mcp==1.30.0` beside it; the agent refuses to start on any other
+  SDK version. The base server image deliberately omits it to stay lean.
 
 **Session ledger (both modes).** The sandbox keeps one ledger of its sessions on
 Redis, read by every worker: `TAI_SANDBOX_REDIS_URL`, or the shared
@@ -310,8 +311,8 @@ user `sandbox` whose home is `/home/sandbox`. `uvx <package>` or
 first start. A server that needs more than the image holds needs another command
 image, named in the same setting; that image keeps the home `/home/sandbox`.
 Container mode offers no command server while `CONNECTORS_COMMAND_IMAGE` is
-unset; host mode does not read the image: the command and its launcher are
-those on the host's `PATH`.
+unset; host mode does not read the image: the command and its launcher are the
+host's own, found on `SANDBOX_LOCAL_BASE_PATH`.
 
 ## Upgrading
 
