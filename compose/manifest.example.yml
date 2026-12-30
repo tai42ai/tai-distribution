@@ -7,9 +7,9 @@
 # every section is optional — an empty manifest ({}) boots a bare MCP server.
 
 # --- Task backend -----------------------------------------------------------
-# Selected by the TAI_BACKEND_MODULE env var through pyaml_env's !ENV expansion.
-# The default separator is a SINGLE colon (pyaml_env default_sep=':'), so the
-# form is ${VAR:default}, NOT the shell ${VAR:-default}: with unset
+# Selected by the TAI_BACKEND_MODULE env var through the !ENV marker.
+# The default separator is a SINGLE colon, so the form is ${VAR:default}, NOT
+# the shell ${VAR:-default}: with unset
 # TAI_BACKEND_MODULE this resolves to `tai42_backend_arq` (the compose serve/
 # backend env also presets that default). Set TAI_BACKEND_MODULE=tai42_backend_celery
 # in .env (with `--profile celery`) to switch the leg to celery + RabbitMQ — the
@@ -63,7 +63,7 @@ default_routers: all
 
 # --- MCP servers ------------------------------------------------------------
 # The platform docs, mounted as an outside MCP server with no account; its tools
-# are platform tools named docs_<tool>. Set TAI_DOCS_MCP_URL in config/.env to
+# are platform tools named docs__<tool>. Set TAI_DOCS_MCP_URL in config/.env to
 # point the entry at another docs server (the single-colon ${VAR:default} form
 # as above).
 mcp:

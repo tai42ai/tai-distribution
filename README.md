@@ -225,11 +225,12 @@ picks **exactly one** of two mutually exclusive modes:
   mounted into serve+backend) for a persistent workspace to survive a restart or node
   move.
   Running the coding agent in host mode is an **operator prerequisite**: the
-  operator installs the coding runtime into the `python3` on the host's `PATH` —
-  the `claude-agent-sdk` wheel, which bundles the Claude Code CLI, at the **same
-  pinned SDK version** the session image carries (below), with `mcp==1.30.0`
-  beside it; the agent refuses to start on any other SDK version. The base server
-  image deliberately omits it to stay lean.
+  operator installs the coding runtime into the `python3` a session finds, the
+  first on `SANDBOX_LOCAL_BASE_PATH` (default `/usr/local/bin:/usr/bin:/bin`), not
+  on the server's own `PATH` — the `claude-agent-sdk` wheel, which bundles the
+  Claude Code CLI, at the **same pinned SDK version** the session image carries
+  (below), with `mcp==1.30.0` beside it; the agent refuses to start on any other
+  SDK version. The base server image deliberately omits it to stay lean.
 
 **Session ledger (both modes).** The sandbox keeps one ledger of its sessions on
 Redis, read by every worker: `TAI_SANDBOX_REDIS_URL`, or the shared
@@ -261,27 +262,30 @@ relaxes a host-level userns restriction. If you cannot change the host, point
 endpoint over mTLS). The host provider (`tai42_sandbox_local.provider`) needs the
 same relaxation: it makes a user namespace per session.
 
-**Session image (container mode).** One pinned image ships on the release lane,
-multi-arch, SBOM- and provenance-attested, trivy-gated before push, and
-cosign-keyless-signed:
+**Sandbox images (container mode).** The images a session runs in ship on the
+release lane, each multi-arch, SBOM- and provenance-attested, trivy-gated before
+push, and cosign-keyless-signed:
 
 | Image | Carries | Wired by |
 |---|---|---|
 | `docker.io/tai42/tai-sandbox-claude-code` (mirror `ghcr.io/tai42ai/tai-sandbox-claude-code`) | `claude-agent-sdk` + its bundled `claude` CLI, `mcp`, `git`, `curl`, `node` and `npm` (no engine code, no credentials) | `TAI_AGENTS_CLAUDE_BASE_IMAGE` |
+| `docker.io/tai42/tai-sandbox-mcp` (mirror `ghcr.io/tai42ai/tai-sandbox-mcp`) | Python with `uv` (`uvx`), Node.js with `npm` (`npx`) (no MCP server, no platform code, no credentials) | `CONNECTORS_COMMAND_IMAGE` |
 
-The release lane also publishes the session image to Oracle Cloud's registry
+The release lane also publishes the sandbox images to Oracle Cloud's registry
 (OCIR) when the repository sets the Actions variable `OCIR_IMAGE_PREFIX`
 (`<region>.ocir.io/<namespace>/<path>`) and the secrets `OCI_NAMESPACE`,
 `OCI_USERNAME` and `OCI_AUTH_TOKEN`: the same tags, signed the same way, under
-`<OCIR_IMAGE_PREFIX>/tai-sandbox-claude-code`.
+`<OCIR_IMAGE_PREFIX>/tai-sandbox-claude-code` and
+`<OCIR_IMAGE_PREFIX>/tai-sandbox-mcp`.
 
-It is **consumed by digest, never by a bare tag** — every reference is the
+They are **consumed by digest, never by a bare tag** — every reference is the
 `…@sha256:…` form, and the intended pull posture is cosign signature
 verification:
 
 ```sh
 # In config/.env (or saved from the admin UI) — pin the exact digest, not a moving tag:
 TAI_AGENTS_CLAUDE_BASE_IMAGE=docker.io/tai42/tai-sandbox-claude-code@sha256:<digest>
+CONNECTORS_COMMAND_IMAGE=docker.io/tai42/tai-sandbox-mcp@sha256:<digest>
 ```
 
 The claude session image serves the agents plugin's coding agent. The platform image
@@ -300,6 +304,15 @@ repository the **SDK pin has one source**:
 `docker/sandbox-images/claude-code/requirements.txt`. The agents plugin pins
 the SDK to the same version and refuses to start its engine on any other, and
 host mode installs that same version on the host.
+
+The command image runs the MCP servers of command connectors, on the non-root
+user `sandbox` whose home is `/home/sandbox`. `uvx <package>` or
+`npx -y <package>` fetches its package into the session's home at the server's
+first start. A server that needs more than the image holds needs another command
+image, named in the same setting; that image keeps the home `/home/sandbox`.
+Container mode offers no command server while `CONNECTORS_COMMAND_IMAGE` is
+unset; host mode does not read the image: the command and its launcher are the
+host's own, found on `SANDBOX_LOCAL_BASE_PATH`.
 
 ## Upgrading
 

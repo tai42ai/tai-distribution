@@ -12,8 +12,7 @@
 # for an OS package, with the fixed version among the image's pinned ones for a
 # library. It blocks no PR (this workflow has no push / PR trigger).
 #
-# Both published images are re-scanned: the platform image plus the pinned
-# session image (the claude runner).
+# Every published image is re-scanned: the platform image and the sandbox images.
 
 name: trivy-scheduled
 
@@ -37,6 +36,7 @@ jobs:
         image-ref:
           - ghcr.io/tai42ai/tai:latest
           - ghcr.io/tai42ai/tai-sandbox-claude-code:latest
+          - ghcr.io/tai42ai/tai-sandbox-mcp:latest
     steps:
       # Checkout so the scan reads the repo-root .trivyignore.yaml, matching the
       # build-time scans' exception set.
