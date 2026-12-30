@@ -245,8 +245,10 @@ RUN echo "security-updates epoch: ${SECURITY_UPDATES_EPOCH}" \
 # and job buffers back to the allocator, and glibc's malloc keeps those pages for
 # the life of the process; jemalloc with background purging returns them to the
 # kernel, so the image runs its processes on `libjemalloc2` (preloaded below).
+# `iproute2`, `iptables` and `passt` (pasta) are the tools the baked host sandbox
+# provider makes a session's network with; the base carries the others it needs.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libpq5 tini libjemalloc2 \
+ && apt-get install -y --no-install-recommends libpq5 tini libjemalloc2 iproute2 iptables passt \
  && rm -rf /var/lib/apt/lists/*
 
 # The base interpreter's pip is unused at runtime (the app venv carries its own

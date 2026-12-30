@@ -57,7 +57,10 @@ default_routers: all
 # with `--profile sandbox` and set SANDBOX_DOCKER_HOST in .env. Host mode
 # (sandbox-local) runs the agent's code ON THE HOST, each session in namespaces
 # of its own that enforce its network tier, isolation none — set
-# SANDBOX_LOCAL_ROOT in .env; no engine, certs, or session image.
+# SANDBOX_LOCAL_ROOT and
+# COMPOSE_FILE=docker-compose.yml:docker-compose.host-sandbox.yml in .env, whose
+# second file makes serve's and backend's containers less protected; no engine,
+# certs, or session image.
 # sandbox_module: tai42_sandbox_docker
 # sandbox_module: tai42_sandbox_local.provider
 

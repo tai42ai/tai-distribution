@@ -216,14 +216,32 @@ picks **exactly one** of two mutually exclusive modes:
   serve/backend process, isolation `none`, each session in a user, network, mount
   and pid namespace of its own that enforces its network tier: it sees the host's
   filesystem as the provider's user reads it, but no other session's disks and only
-  its own processes. The host provides `unshare`, `nsenter`, `setpriv`,
-  `pivot_root`, `ip`, `iptables-restore`, `ip6tables-restore` and `pasta`, and allows
-  unprivileged user namespaces (in a container: a seccomp profile admitting
-  `unshare`, `clone`, `mount` and `pivot_root`, or a capability). A key's persistent disks are the host
-  directories `<SANDBOX_LOCAL_ROOT>/tai-sbx.<workspace_key>.workspace` and `.home`, so
+  its own processes. The image carries the tools the provider runs (`unshare`,
+  `nsenter`, `setpriv`, `pivot_root`, `ip`, `iptables-restore`, `ip6tables-restore` and
+  `pasta`); the host allows unprivileged user namespaces; the
+  [plugin page](https://docs.tai42.ai/plugins/tai42/sandbox-local#host-prerequisites)
+  states the versions, the directory to make first and the options a container needs. A key's
+  persistent disks are the host directories
+  `<SANDBOX_LOCAL_ROOT>/tai-sbx.<workspace_key>.workspace` and `.home`, so
   `SANDBOX_LOCAL_ROOT` must resolve to provisioned, persistent storage (a volume / PVC
   mounted into serve+backend) for a persistent workspace to survive a restart or node
   move.
+
+  In the Compose bundle, host mode needs a second file,
+  `docker-compose.host-sandbox.yml`. Set this once in `compose/.env`, and every
+  `docker compose` command in `compose/` reads both files; a command that names files
+  with `-f` reads those alone:
+
+  ```sh
+  COMPOSE_FILE=docker-compose.yml:docker-compose.host-sandbox.yml
+  ```
+
+  The second file gives `serve` and `backend` the container options a session needs. **It makes the
+  two containers less protected**: Docker's AppArmor profile is off, its masked `/proc`
+  paths are open, more system calls are admitted and the containers get `/dev/net/tun`.
+  Add it only when the manifest names the host provider. Without it a session is
+  refused: `the local provider could not start the namespace holder: ...`.
+
   Running the coding agent in host mode is an **operator prerequisite**: the
   operator installs the coding runtime into the `python3` a session finds, the
   first on `SANDBOX_LOCAL_BASE_PATH` (default `/usr/local/bin:/usr/bin:/bin`), not
@@ -534,8 +552,8 @@ required values (the stack refuses to start while any required secret is
 unset); create the config dir — `mkdir -p config && cp manifest.example.yml
 config/manifest.yml && cp app.env.example config/.env`; then
 `docker compose up -d`. The app writes the settings it saves back into `config/`, so at every `up` the one-shot
-`config-init` hands that directory to the image's user (uid 1000) before serve,
-backend and metrics start; reading or editing those files by hand on the host
+`config-init` hands that directory, and the host sandboxes' volume, to the image's
+user (uid 1000) before serve, backend and metrics start; reading or editing those files by hand on the host
 afterwards takes that uid. Optional
 profiles: `--profile celery` (RabbitMQ broker), `--profile minio` (S3
 storage), `--profile monitoring`
