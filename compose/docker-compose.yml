@@ -38,6 +38,10 @@
 #                  LANGFUSE_HOST and OTEL_COLLECTOR_LANGFUSE_AUTH in `.env`
 #                  (http://langfuse-web:3000 for the compose/langfuse/ stack,
 #                  reached over this stack's `monitoring` network).
+#
+# Host sandboxes (sandbox_module tai42_sandbox_local.provider) need a second file,
+# docker-compose.host-sandbox.yml, which makes serve's and backend's containers
+# less protected; its header says how to add it.
 
 name: tai
 
@@ -188,6 +192,8 @@ x-tai-app-env: &tai-app-env
   #     persistent disks live at <SANDBOX_LOCAL_ROOT>/tai-sbx.<workspace_key>.*,
   #     so it MUST resolve to the provisioned tai-sandbox-local-data volume
   #     (mounted into serve+backend below) for the `persistent` tier to survive.
+  #     Host mode also needs docker-compose.host-sandbox.yml: the container
+  #     options its sessions need, which this file does not give.
   SANDBOX_DOCKER_HOST: "${SANDBOX_DOCKER_HOST:-}"
   SANDBOX_LOCAL_ROOT: "${SANDBOX_LOCAL_ROOT:-}"
   # The deployment's own private networks a session on the `internal` tier
@@ -198,21 +204,24 @@ x-tai-app-env: &tai-app-env
   SANDBOX_DOCKER_NETFILTER_IMAGE: *sandbox-engine-image
 
 services:
-  # ---- config-init: hands config/ to the app's user ------------------------
+  # ---- config-init: hands config/ and the host sandboxes' root to the app's user
   # The image runs as `tai` (uid 1000) and writes the config dir: settings saved
   # through the API or Studio land in `.env` and `manifest.yml`, beside the write
   # locks. The bind-mounted host directory belongs to whoever created it, so it is
-  # handed to the image's user before any app process starts. A failed chown fails
-  # this one-shot, and the services that wait on it never start.
+  # handed to the image's user before any app process starts. Docker makes the
+  # tai-sandbox-local-data volume root's, so its top directory is handed over too;
+  # what stands in it the app made. A failed chown fails this one-shot, and the
+  # services that wait on it never start.
   config-init:
     image: *tai-image
     logging: *default-logging
     mem_limit: 64m
     cpus: 0.5
     user: "0:0"
-    entrypoint: ["chown", "-R", "tai:tai", "/app"]
+    entrypoint: ["sh", "-c", "chown -R tai:tai /app && chown tai:tai /sandbox-local"]
     volumes:
       - ./config:/app
+      - tai-sandbox-local-data:/sandbox-local
     restart: "no"
 
   # ---- db-migrate: one-shot migration runner -------------------------------

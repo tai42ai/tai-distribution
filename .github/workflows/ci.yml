@@ -312,6 +312,14 @@ jobs:
           assert not zombies, f"unreaped processes left to PID 1: {zombies}"
           print("PID 1 is tini and reaped the orphaned process")
           '
+      # The baked host sandbox provider refuses every session while the image lacks
+      # one of the tools it runs; its own lookup names each one missing.
+      - name: The image carries the host sandbox provider's tools
+        run: |
+          docker run --rm --entrypoint python ${{ env.IMAGE_REF }} -c '
+          from tai42_sandbox_local.host_tools import find_host_tools
+          print(find_host_tools("egress"))
+          '
       # The image's processes, and every process they start with the inherited
       # environment, run on jemalloc through LD_PRELOAD and MALLOC_CONF, with
       # PYTHONMALLOC=malloc routing the interpreter's objects through it too (a
@@ -597,6 +605,10 @@ jobs:
           set -euo pipefail
           python -m pip install --disable-pip-version-check pyyaml
           python compose/tests/env_example_keys.py
+      # The rendered stack hands the host sandboxes' volume to the image's user,
+      # and docker-compose.host-sandbox.yml's options reach serve and backend alone.
+      - name: compose host sandboxes
+        run: python compose/tests/host_sandbox.py
 
   # Image-input agreement gate, the same checks release.yml runs at the tag:
   # the pinned tai42-contract version in docker/pypi-requirements.txt must lie

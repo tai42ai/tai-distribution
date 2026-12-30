@@ -1,0 +1,28 @@
+# Host sandboxes: the container options sandbox_module
+# tai42_sandbox_local.provider needs on serve and backend.
+#
+# These options make the two containers LESS PROTECTED: each lifts a wall Docker
+# puts around a container by default, for everything that runs in it. Add this
+# file only when the manifest names the host provider.
+#
+# Usage: set this once in .env; every `docker compose` command in compose/ then
+# reads both files. A command that names files with -f reads those alone.
+#
+#     COMPOSE_FILE=docker-compose.yml:docker-compose.host-sandbox.yml
+
+name: tai
+
+services:
+  serve: &host-sandbox
+    security_opt:
+      # Docker's default profile (moby v28.3.3) with unshare, clone, setns, mount,
+      # umount2 and pivot_root admitted: a session's namespaces are made with them.
+      - seccomp=seccomp/host-sandbox.json
+      # Docker's AppArmor profile denies every mount.
+      - apparmor=unconfined
+      # With paths of /proc masked, the kernel refuses a session its own proc mount.
+      - systempaths=unconfined
+    devices:
+      # pasta makes a session's network interface with it.
+      - /dev/net/tun
+  backend: *host-sandbox
