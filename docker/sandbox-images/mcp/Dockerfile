@@ -33,7 +33,7 @@ RUN echo "security-updates epoch: ${SECURITY_UPDATES_EPOCH}" \
 RUN python -m pip install --no-cache-dir --upgrade "pip>=26.3"
 
 # Pinned uv binaries from the official distroless image.
-COPY --from=ghcr.io/astral-sh/uv:0.11.18 /uv /uvx /usr/local/bin/
+COPY --from=ghcr.io/astral-sh/uv:0.11.26 /uv /uvx /usr/local/bin/
 
 # Non-root runtime user (uid 1000). The session never needs root.
 RUN groupadd --gid 1000 sandbox \
