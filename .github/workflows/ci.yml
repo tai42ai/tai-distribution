@@ -215,7 +215,9 @@ jobs:
   # resolve-manifest so the manifest is proven satisfiable before the build. After
   # the scan, the e2e gate boots the image through the shipped compose bundle and
   # runs the tai42-e2e suite its `ai.tai42.e2e.ref` label names against it — the
-  # same gate the release build leg runs before it pushes.
+  # same gate the release build leg runs before it pushes. Last, the update test
+  # moves a server of the previous release to the image and reads its saved data
+  # back; its failure stands in the job's summary and does not fail the job.
   build-image:
     needs: [reuse, resolve-manifest, changes]
     if: ${{ needs.reuse.outputs.should_skip != 'true' && needs.changes.outputs.version_only != 'true' }}
@@ -490,6 +492,12 @@ jobs:
           suite-repo-url: https://github.com/${{ github.repository_owner }}/tai42.git
           project-name: e2e-gate-ci
           report-name: e2e-gate-junit
+      - name: update test
+        continue-on-error: true
+        uses: ./.github/actions/update-test
+        with:
+          image: ${{ env.IMAGE_REF }}
+          project-name: update-test-ci
 
   # Stable required status for branch protection covering the whole image path. It
   # runs on every event and passes only when every upstream job of the image path —
