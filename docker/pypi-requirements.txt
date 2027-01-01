@@ -28,14 +28,14 @@
 # image, and is deliberately NOT listed here. This set MUST
 # stay identical to the venv-local install set in docker/Dockerfile — the image
 # ships one roster regardless of SOURCE.
-tai42-contract==44.0.0
-tai42-kit[langgraph-checkpoint-postgres,anthropic,google]==42.0.0
-tai42-toolbox[http,classifier]==10.0.1
-tai42-cli==36.0.0
-tai42-skeleton[toolbox,files]==68.0.0
-tai42-agents==21.0.1
-tai42-storage-local==9.0.5
-tai42-backend-arq==17.0.0
-tai42-identity-redis==8.0.5
-tai42-sandbox-docker==8.0.0
-tai42-sandbox-local==7.0.0
+tai42-contract==45.0.0
+tai42-kit[langgraph-checkpoint-postgres,anthropic,google]==43.0.0
+tai42-toolbox[http,classifier]==11.0.0
+tai42-cli==37.0.0
+tai42-skeleton[toolbox,files]==69.0.0
+tai42-agents==22.0.0
+tai42-storage-local==10.0.0
+tai42-backend-arq==18.0.0
+tai42-identity-redis==8.0.6
+tai42-sandbox-docker==9.0.0
+tai42-sandbox-local==7.0.1
