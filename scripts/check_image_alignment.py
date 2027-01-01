@@ -61,9 +61,7 @@ def contract_pin(text: str, package: str) -> str:
     if not matches:
         raise AlignmentError(f"no {package} pin found in the pins file")
     if len(matches) > 1:
-        raise AlignmentError(
-            f"{package} is pinned {len(matches)} times in the pins file: {matches}"
-        )
+        raise AlignmentError(f"{package} is pinned {len(matches)} times in the pins file: {matches}")
     return matches[0]
 
 
@@ -82,9 +80,7 @@ def declared_range(module_text: str) -> str:
         try:
             spec.loader.exec_module(module)
         except Exception as exc:
-            raise AlignmentError(
-                f"studio registry module failed to load: {exc}"
-            ) from exc
+            raise AlignmentError(f"studio registry module failed to load: {exc}") from exc
     declaration = getattr(module, "_SPEC", None)
     if not isinstance(declaration, dict) or "contract" not in declaration:
         raise AlignmentError("studio registry module has no _SPEC['contract']")
@@ -96,6 +92,8 @@ def declared_range(module_text: str) -> str:
 
 @dataclass(frozen=True)
 class Verdict:
+    """Whether the pinned version lies in the declared range, and the two compared."""
+
     aligned: bool
     pinned_version: str
     contract_range: str
@@ -106,15 +104,11 @@ def verdict(pinned_version: str, contract_range: str) -> Verdict:
     try:
         specifier = SpecifierSet(contract_range)
     except InvalidSpecifier as exc:
-        raise AlignmentError(
-            f"studio declares an unparsable contract range {contract_range!r}: {exc}"
-        ) from exc
+        raise AlignmentError(f"studio declares an unparsable contract range {contract_range!r}: {exc}") from exc
     try:
         version = Version(pinned_version)
     except InvalidVersion as exc:
-        raise AlignmentError(
-            f"unparsable pinned version {pinned_version!r}: {exc}"
-        ) from exc
+        raise AlignmentError(f"unparsable pinned version {pinned_version!r}: {exc}") from exc
     return Verdict(
         aligned=specifier.contains(version, prereleases=True),
         pinned_version=pinned_version,
@@ -140,16 +134,14 @@ def read_studio_range_file(repo_url: str, sha: str, path: str) -> str:
     with tempfile.TemporaryDirectory() as tmp:
 
         def git(*args: str) -> str:
-            result = subprocess.run(
-                ["git", "-C", tmp, *args],
+            result = subprocess.run(  # noqa: S603 the four calls below are its only callers
+                ["git", "-C", tmp, *args],  # noqa: S607 any git on PATH fetches one commit into the folder
                 check=False,
                 capture_output=True,
                 text=True,
             )
             if result.returncode != 0:
-                raise AlignmentError(
-                    f"git {' '.join(args)} failed: {result.stderr.strip()}"
-                )
+                raise AlignmentError(f"git {' '.join(args)} failed: {result.stderr.strip()}")
             return result.stdout
 
         git("init", "-q")
@@ -171,17 +163,21 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _studio_repo(args: argparse.Namespace) -> str:
+    if not args.studio_repo:
+        raise AlignmentError("--studio-repo is required (or set STUDIO_REPO_URL)")
+    return args.studio_repo
+
+
 def main(argv: list[str] | None = None) -> int:
+    """Print whether the pinned contract lies in the studio's range; the exit code."""
     args = _parse_args(argv)
     try:
-        if not args.studio_repo:
-            raise AlignmentError("--studio-repo is required (or set STUDIO_REPO_URL)")
+        studio_repo = _studio_repo(args)
         pins_text = Path(args.pins).read_text(encoding="utf-8")
         pinned_version = contract_pin(pins_text, args.contract_package)
         sha = read_studio_ref(args.studio_ref_file)
-        module_text = read_studio_range_file(
-            args.studio_repo, sha, args.studio_range_file
-        )
+        module_text = read_studio_range_file(studio_repo, sha, args.studio_range_file)
         contract_range = declared_range(module_text)
         result = verdict(pinned_version, contract_range)
     except (AlignmentError, OSError) as exc:

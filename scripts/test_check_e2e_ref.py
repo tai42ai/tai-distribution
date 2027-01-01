@@ -9,15 +9,14 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-import check_e2e_ref as gate
 import pytest
+
+import check_e2e_ref as gate
 
 # --- format -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "ref", ["tai42-e2e-v24.0.1", "tai42-e2e-v0.1.0", "tai42-e2e-v100.20.3"]
-)
+@pytest.mark.parametrize("ref", ["tai42-e2e-v24.0.1", "tai42-e2e-v0.1.0", "tai42-e2e-v100.20.3"])
 def test_valid_ref_accepted(ref):
     assert gate.is_e2e_ref(ref)
 
@@ -126,7 +125,8 @@ def test_main_absent_tag_exit_1(tmp_path, capsys):
     assert gate.main(["--ref-file", str(ref_file), "--suite-repo", str(repo)]) == 1
     out = capsys.readouterr().out
     assert "::error::" in out
-    assert "tai42-e2e-v24.0.2" in out and "not found" in out
+    assert "tai42-e2e-v24.0.2" in out
+    assert "not found" in out
 
 
 def test_main_malformed_ref_exit_1_without_asking_git(tmp_path, capsys):
@@ -136,7 +136,8 @@ def test_main_malformed_ref_exit_1_without_asking_git(tmp_path, capsys):
     argv = ["--ref-file", str(ref_file), "--suite-repo", str(tmp_path / "absent")]
     assert gate.main(argv) == 1
     out = capsys.readouterr().out
-    assert "::error::" in out and "not a tai42-e2e release tag" in out
+    assert "::error::" in out
+    assert "not a tai42-e2e release tag" in out
 
 
 def test_main_empty_ref_value_exit_1(tmp_path, capsys):

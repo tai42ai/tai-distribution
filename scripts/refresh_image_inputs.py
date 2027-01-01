@@ -101,9 +101,7 @@ def matching_refs(github_get: GitHubGet, repo: str, prefix: str) -> list[dict]:
     seen: set[str] = set()
     page = 1
     while True:
-        batch = github_get(
-            f"repos/{repo}/git/matching-refs/tags/{prefix}?per_page=100&page={page}"
-        )
+        batch = github_get(f"repos/{repo}/git/matching-refs/tags/{prefix}?per_page=100&page={page}")
         new_refs = [r for r in batch if r["ref"] not in seen]
         if not new_refs:
             return refs
@@ -196,14 +194,10 @@ def tag_commit(github_get: GitHubGet, repo: str, ref: dict) -> str:
         seen.add(obj["sha"])
         obj = github_get(f"repos/{repo}/git/tags/{obj['sha']}")["object"]
     if obj["type"] != "commit":
-        raise RefreshError(
-            f"{ref['ref']} in {repo} points at a {obj['type']}, not a commit"
-        )
+        raise RefreshError(f"{ref['ref']} in {repo} points at a {obj['type']}, not a commit")
     sha = obj["sha"]
     if not SHA.match(sha):
-        raise RefreshError(
-            f"{ref['ref']} in {repo} resolves to '{sha}', not a 40-hex commit sha"
-        )
+        raise RefreshError(f"{ref['ref']} in {repo} resolves to '{sha}', not a 40-hex commit sha")
     return sha
 
 
@@ -236,9 +230,7 @@ def e2e_release_tag(tags: dict[str, tuple], monorepo: str) -> str:
     return tag
 
 
-def lock_constraints(
-    github_raw: GitHubRaw, monorepo: str, pins: str, export: Export
-) -> tuple[str, str]:
+def lock_constraints(github_raw: GitHubRaw, monorepo: str, pins: str, export: Export) -> tuple[str, str]:
     """(tag, constraints text) of the pinned release whose lock holds every pin."""
     matches = [m for line in pins.splitlines() if (m := PIN.match(line.strip()))]
     pinned = [(m.group(1), m.group(3)) for m in matches]
@@ -251,9 +243,7 @@ def lock_constraints(
         if not lacks:
             return tag, text
         refused.append(f"{tag} lacks {', '.join(lacks)}")
-    raise RefreshError(
-        f"no release in {monorepo} holds every pin in its uv.lock: {'; '.join(refused)}"
-    )
+    raise RefreshError(f"no release in {monorepo} holds every pin in its uv.lock: {'; '.join(refused)}")
 
 
 def export_at(github_raw: GitHubRaw, monorepo: str, tag: str, export: Export) -> str:
@@ -268,22 +258,20 @@ def export_at(github_raw: GitHubRaw, monorepo: str, tag: str, export: Export) ->
         return export(Path(workspace))
 
 
-def github_request(token: str, path: str, accept: str) -> urllib.request.Request:
-    return urllib.request.Request(
-        f"https://api.github.com/{path}",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": accept,
-            "User-Agent": USER_AGENT,
-        },
-    )
+def github_read(token: str, path: str, accept: str) -> bytes:
+    """The bytes GitHub's API answers for `path` in the media type `accept`."""
+    headers = {"Authorization": f"Bearer {token}", "Accept": accept, "User-Agent": USER_AGENT}
+    with urllib.request.urlopen(
+        urllib.request.Request(f"https://api.github.com/{path}", headers=headers), timeout=30
+    ) as resp:
+        return resp.read()
 
 
 def github_getter(token: str) -> GitHubGet:
+    """Reads an API path's JSON document."""
+
     def get(path: str) -> Any:
-        req = github_request(token, path, "application/vnd.github+json")
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            return json.load(resp)
+        return json.loads(github_read(token, path, "application/vnd.github+json"))
 
     return get
 
@@ -292,25 +280,29 @@ def github_raw_getter(token: str) -> GitHubRaw:
     """Reads a file's bytes: the JSON media type serves no content above 1 MB."""
 
     def get(path: str) -> bytes:
-        req = github_request(token, path, "application/vnd.github.raw+json")
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            return resp.read()
+        return github_read(token, path, "application/vnd.github.raw+json")
 
     return get
 
 
 def pypi_get(name: str) -> dict[str, Any] | None:
-    req = urllib.request.Request(
-        f"https://pypi.org/pypi/{name}/json",
-        headers={"Cache-Control": "no-cache", "User-Agent": USER_AGENT},
-    )
+    """The package's PyPI document, None while PyPI does not know the package."""
+    headers = {"Cache-Control": "no-cache", "User-Agent": USER_AGENT}
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(
+            urllib.request.Request(f"https://pypi.org/pypi/{name}/json", headers=headers), timeout=30
+        ) as resp:
             return json.load(resp)
     except urllib.error.HTTPError as err:
         if err.code == 404:
             return None
         raise
+
+
+def _required(value: str | None, message: str) -> str:
+    if not value:
+        raise RefreshError(message)
+    return value
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -334,45 +326,40 @@ def main(
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.time,
 ) -> int:
+    """Recompute the four inputs and write them once every one resolved; the exit code."""
     args = _parse_args(argv)
     try:
-        if not args.monorepo:
-            raise RefreshError("--monorepo is required (or set MONOREPO)")
-        if not args.studio_repo:
-            raise RefreshError("--studio-repo is required (or set STUDIO_REPO)")
+        monorepo = _required(args.monorepo, "--monorepo is required (or set MONOREPO)")
+        studio_repo = _required(args.studio_repo, "--studio-repo is required (or set STUDIO_REPO)")
         if github_get is None or github_raw is None:
-            token = os.environ.get("GH_TOKEN")
-            if not token:
-                raise RefreshError("GH_TOKEN is required to read release tags")
+            token = _required(os.environ.get("GH_TOKEN"), "GH_TOKEN is required to read release tags")
             github_get = github_get or github_getter(token)
             github_raw = github_raw or github_raw_getter(token)
 
-        tags = tagged_latest(github_get, args.monorepo)
+        tags = tagged_latest(github_get, monorepo)
         pins_path = Path(args.pins)
         pins = refresh_pins(
             pins_path.read_text(encoding="utf-8"),
             tags,
             pypi,
-            args.monorepo,
+            monorepo,
             clock=clock,
             sleep=sleep,
         )
 
-        tag, sha = studio_release_commit(github_get, args.studio_repo)
+        tag, sha = studio_release_commit(github_get, studio_repo)
         ref_path = Path(args.studio_ref_file)
         current_ref = ref_path.read_text(encoding="utf-8").strip()
         if sha != current_ref:
             print(f"STUDIO_REF: {current_ref} -> {sha} ({tag})")
 
-        e2e_ref = e2e_release_tag(tags, args.monorepo)
+        e2e_ref = e2e_release_tag(tags, monorepo)
         e2e_path = Path(args.e2e_ref_file)
         current_e2e = e2e_path.read_text(encoding="utf-8").strip()
         if e2e_ref != current_e2e:
             print(f"E2E_REF: {current_e2e} -> {e2e_ref}")
 
-        lock_tag, constraints = lock_constraints(
-            github_raw, args.monorepo, pins, export
-        )
+        lock_tag, constraints = lock_constraints(github_raw, monorepo, pins, export)
         constraints_path = Path(args.constraints)
         if constraints != constraints_path.read_text(encoding="utf-8"):
             print(f"{constraints_path.name}: exported from uv.lock at {lock_tag}")

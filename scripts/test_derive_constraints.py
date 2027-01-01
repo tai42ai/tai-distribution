@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-import derive_constraints as derive
 import pytest
+
+import derive_constraints as derive
+
 
 class _FakeDist:
     def __init__(self, name: str | None, version: str):

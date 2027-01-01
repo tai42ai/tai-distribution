@@ -48,8 +48,8 @@ def read_ref_file(path: str) -> str:
 def tag_exists(repo_url: str, tag: str) -> bool:
     """Whether `refs/tags/<tag>` exists in the repository at `repo_url`."""
     ref = f"refs/tags/{tag}"
-    result = subprocess.run(
-        ["git", "ls-remote", "--exit-code", "--tags", repo_url, ref],
+    result = subprocess.run(  # noqa: S603 the caller names the repository and the tag; git only lists
+        ["git", "ls-remote", "--exit-code", "--tags", repo_url, ref],  # noqa: S607 any git on PATH lists the tags of a repository
         check=False,
         capture_output=True,
         text=True,
@@ -57,9 +57,7 @@ def tag_exists(repo_url: str, tag: str) -> bool:
     if result.returncode == _LS_REMOTE_NO_MATCH:
         return False
     if result.returncode != 0:
-        raise E2ERefError(
-            f"git ls-remote {repo_url} {ref} failed: {result.stderr.strip()}"
-        )
+        raise E2ERefError(f"git ls-remote {repo_url} {ref} failed: {result.stderr.strip()}")
     return any(line.split("\t")[-1] == ref for line in result.stdout.splitlines())
 
 
@@ -72,29 +70,32 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _suite_repo(args: argparse.Namespace) -> str:
+    if not args.suite_repo:
+        raise E2ERefError("--suite-repo is required (or set SUITE_REPO_URL)")
+    return args.suite_repo
+
+
 def main(argv: list[str] | None = None) -> int:
+    """Print whether the tag exists in the suite repository; the exit code."""
     args = _parse_args(argv)
     source = "--ref" if args.ref is not None else args.ref_file
     try:
-        if not args.suite_repo:
-            raise E2ERefError("--suite-repo is required (or set SUITE_REPO_URL)")
+        suite_repo = _suite_repo(args)
         tag = args.ref if args.ref is not None else read_ref_file(args.ref_file)
         if not is_e2e_ref(tag):
-            print(
-                f"::error::{source} holds {tag!r}, not a tai42-e2e release tag "
-                f"(tai42-e2e-v<major>.<minor>.<patch>)"
-            )
+            print(f"::error::{source} holds {tag!r}, not a tai42-e2e release tag (tai42-e2e-v<major>.<minor>.<patch>)")
             return 1
-        found = tag_exists(args.suite_repo, tag)
+        found = tag_exists(suite_repo, tag)
     except (E2ERefError, OSError) as exc:
         print(f"::error::{exc}")
         return 2
 
     if found:
-        print(f"found: {source} = {tag} exists in {args.suite_repo}")
+        print(f"found: {source} = {tag} exists in {suite_repo}")
         return 0
     print(
-        f"::error::{source} = {tag} not found in {args.suite_repo}: the e2e gate "
+        f"::error::{source} = {tag} not found in {suite_repo}: the e2e gate "
         f"cannot check the suite out at a tag the repository does not serve"
     )
     return 1

@@ -6,8 +6,9 @@ functions that decide its verdict.
 
 from __future__ import annotations
 
-import image_memory_return as probe
 import pytest
+
+import image_memory_return as probe
 
 MAPS_JEMALLOC = """\
 55d0c0a00000-55d0c0a01000 r--p 00000000 08:01 1234  /usr/local/bin/python3.13
@@ -45,17 +46,12 @@ def test_maps_without_the_allocator():
 
 
 def test_maps_matches_the_file_name_not_a_directory():
-    text = (
-        "7f1a2c000000-7f1a2c00a000 r--p 00000000 08:01 5678"
-        "  /opt/libjemalloc/lib/libc.so.6\n"
-    )
+    text = "7f1a2c000000-7f1a2c00a000 r--p 00000000 08:01 5678  /opt/libjemalloc/lib/libc.so.6\n"
     assert not probe.maps_library(text, probe.ALLOCATOR_LIBRARY)
 
 
 def test_maps_ignores_anonymous_mappings():
-    assert not probe.maps_library(
-        "7f1a2b000000-7f1a2b021000 rw-p 00000000 00:00 0\n", ""
-    )
+    assert not probe.maps_library("7f1a2b000000-7f1a2b021000 rw-p 00000000 00:00 0\n", "")
 
 
 # --- interpreter allocator ----------------------------------------------------

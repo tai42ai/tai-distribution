@@ -10,6 +10,26 @@ updates:
       github-actions:
         patterns:
           - "*"
+    # The lint action moves with the copy of its files, in the update it opens itself.
+    ignore:
+      - dependency-name: tai42ai/tai42-lint
+  # The environment of the scripts and the lints reaches no image, so its moves
+  # release nothing. The lint group's pins move with the lint action.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+    groups:
+      uv:
+        patterns:
+          - "*"
+    ignore:
+      - dependency-name: ruff
+      - dependency-name: pyright
+      - dependency-name: vulture
+      - dependency-name: import-linter
   - package-ecosystem: docker
     directory: /docker
     schedule:

@@ -23,8 +23,17 @@ the `commitlint` check.
 hadolint docker/Dockerfile
 docker build -f docker/Dockerfile --build-arg SOURCE=pypi --build-arg STUDIO_REF="$(cat docker/STUDIO_REF)" --build-arg E2E_REF="$(cat docker/E2E_REF)" -t tai-ci:local .
 docker compose -f compose/docker-compose.yml config -q
-uv run --python 3.13 --with pytest --with packaging pytest scripts -q
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked pyright
+uv run --locked vulture
+python3 .tai42-lint/check_import_cycles.py
+uv run --locked pytest scripts -q
 ```
+
+CI also scans for unused code with the tests left out, and for repeated code with
+jscpd on `.tai42-lint/jscpd.json`. The files of `.tai42-lint/` are a copy of
+tai42-lint's and are never edited by hand.
 
 ## Comments and docs
 

@@ -7,9 +7,11 @@ synthetic refs, files and release listings; no test touches the network or sleep
 from __future__ import annotations
 
 import urllib.error
+from email.message import Message
 from pathlib import Path
 
 import pytest
+
 import refresh_image_inputs as refresh
 from export_lock_constraints import ExportError
 
@@ -59,7 +61,7 @@ class FakeRaw:
 
     def __call__(self, path: str) -> bytes:
         if path not in self.files:
-            raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
+            raise urllib.error.HTTPError(path, 404, "Not Found", Message(), None)
         return self.files[path]
 
 
@@ -81,11 +83,7 @@ RAW_OK = FakeRaw(lock_files("tai42-contract-v21.0.0", EXPORTED))
 
 
 def releases(*versions: str, yanked: tuple[str, ...] = ()) -> dict:
-    return {
-        "releases": {
-            v: [{"yanked": v in yanked}] for v in versions
-        }
-    }
+    return {"releases": {v: [{"yanked": v in yanked}] for v in versions}}
 
 
 class FakePyPI:
@@ -100,6 +98,10 @@ class FakePyPI:
         self.calls[name] = n + 1
         seq = self.responses[name]
         return seq[min(n, len(seq) - 1)]
+
+
+def never_sleeps(seconds: float) -> None:
+    pytest.fail(f"slept {seconds}s")
 
 
 class Clock:
@@ -121,10 +123,16 @@ def test_stable_key_rejects_prereleases(version):
     assert refresh.stable_key(version) is None
 
 
+def stable(version: str) -> refresh.VersionKey:
+    key = refresh.stable_key(version)
+    assert key is not None
+    return key
+
+
 def test_stable_key_orders_post_after_final_and_ignores_local():
-    assert refresh.stable_key("1.2.3.post2") > refresh.stable_key("1.2.3")
-    assert refresh.stable_key("1.2.3+local") == refresh.stable_key("1.2.3")
-    assert refresh.stable_key("1.10.0") > refresh.stable_key("1.9.9")
+    assert stable("1.2.3.post2") > stable("1.2.3")
+    assert stable("1.2.3+local") == stable("1.2.3")
+    assert stable("1.10.0") > stable("1.9.9")
 
 
 # --- monorepo tags ------------------------------------------------------------
@@ -176,12 +184,8 @@ def test_refresh_pins_rewrites_to_tagged_version_keeping_extras_and_comments():
             "tai42-skeleton": [releases("18.0.1")],
         }
     )
-    out = refresh.refresh_pins(PINS, TAGS, pypi, MONOREPO, sleep=pytest.fail)
-    assert out == (
-        "# First-party package set.\n"
-        "tai42-contract==21.0.0\n"
-        "tai42-skeleton[toolbox,files]==18.0.1\n"
-    )
+    out = refresh.refresh_pins(PINS, TAGS, pypi, MONOREPO, sleep=never_sleeps)
+    assert out == "# First-party package set.\ntai42-contract==21.0.0\ntai42-skeleton[toolbox,files]==18.0.1\n"
 
 
 def test_refresh_pins_waits_for_pypi_to_catch_up_with_the_tag():
@@ -192,9 +196,7 @@ def test_refresh_pins_waits_for_pypi_to_catch_up_with_the_tag():
             "tai42-skeleton": [releases("18.0.1")],
         }
     )
-    out = refresh.refresh_pins(
-        PINS, TAGS, pypi, MONOREPO, clock=clock, sleep=clock.sleep
-    )
+    out = refresh.refresh_pins(PINS, TAGS, pypi, MONOREPO, clock=clock, sleep=clock.sleep)
     assert "tai42-contract==21.0.0\n" in out
     assert pypi.calls["tai42-contract"] == 3
 
@@ -206,27 +208,26 @@ def test_refresh_pins_skips_yanked_releases():
             "tai42-skeleton": [releases("18.0.1")],
         }
     )
-    out = refresh.refresh_pins(PINS, TAGS, pypi, MONOREPO, sleep=pytest.fail)
+    out = refresh.refresh_pins(PINS, TAGS, pypi, MONOREPO, sleep=never_sleeps)
     assert "tai42-contract==21.0.0\n" in out
 
 
 def test_refresh_pins_fails_when_pypi_never_serves_the_tagged_version():
     clock = Clock()
-    pypi = FakePyPI(
-        {"tai42-contract": [releases("20.0.0")], "tai42-skeleton": [releases("18.0.1")]}
-    )
-    with pytest.raises(refresh.RefreshError, match="PyPI still serves 20.0.0"):
-        refresh.refresh_pins(
-            PINS, TAGS, pypi, MONOREPO, clock=clock, sleep=clock.sleep
-        )
+    pypi = FakePyPI({"tai42-contract": [releases("20.0.0")], "tai42-skeleton": [releases("18.0.1")]})
+    with pytest.raises(refresh.RefreshError, match=r"PyPI still serves 20\.0\.0"):
+        refresh.refresh_pins(PINS, TAGS, pypi, MONOREPO, clock=clock, sleep=clock.sleep)
 
 
 def test_refresh_pins_fails_for_a_pinned_package_without_a_tag():
     pypi = FakePyPI({"tai42-contract": [releases("21.0.0")]})
     with pytest.raises(refresh.RefreshError, match="no release tag for tai42-skeleton"):
         refresh.refresh_pins(
-            PINS, {"tai42-contract": TAGS["tai42-contract"]}, pypi, MONOREPO,
-            sleep=pytest.fail,
+            PINS,
+            {"tai42-contract": TAGS["tai42-contract"]},
+            pypi,
+            MONOREPO,
+            sleep=never_sleeps,
         )
 
 
@@ -318,12 +319,8 @@ KIT_PINS = "tai42-contract==38.0.0\ntai42-kit[anthropic]==35.1.1\n"
 KIT_BEFORE = "langgraph-checkpoint==4.3.1\ntai42-contract==38.0.0\ntai42-kit==35.1.0\n"
 KIT_RELEASE = "langgraph-checkpoint==4.4.1\ntai42-contract==38.0.0\ntai42-kit==35.1.1\n"
 SKELETON_PINS = "tai42-contract==28.1.0\ntai42-skeleton[files]==34.1.1\n"
-SKELETON_BEFORE = (
-    "opentelemetry-api==1.44.0\ntai42-contract==28.1.0\ntai42-skeleton==34.1.0\n"
-)
-SKELETON_RELEASE = (
-    "opentelemetry-api==1.45.1\ntai42-contract==28.1.0\ntai42-skeleton==34.1.1\n"
-)
+SKELETON_BEFORE = "opentelemetry-api==1.44.0\ntai42-contract==28.1.0\ntai42-skeleton==34.1.0\n"
+SKELETON_RELEASE = "opentelemetry-api==1.45.1\ntai42-contract==28.1.0\ntai42-skeleton==34.1.1\n"
 
 
 @pytest.mark.parametrize(
@@ -341,9 +338,7 @@ SKELETON_RELEASE = (
         ),
     ],
 )
-def test_lock_constraints_come_from_the_release_that_holds_every_pin(
-    pins, before, after
-):
+def test_lock_constraints_come_from_the_release_that_holds_every_pin(pins, before, after):
     raw = FakeRaw({**lock_files(*before), **lock_files(*after)})
     out = refresh.lock_constraints(raw, MONOREPO, pins, fake_export)
     assert out == (after[0], after[1])
@@ -353,9 +348,7 @@ def test_lock_constraints_fail_when_no_release_holds_every_pin():
     raw = FakeRaw(
         {
             **lock_files("tai42-contract-v38.0.0", KIT_BEFORE),
-            **lock_files(
-                "tai42-kit-v35.1.1", KIT_RELEASE.replace("38.0.0", "37.0.0")
-            ),
+            **lock_files("tai42-kit-v35.1.1", KIT_RELEASE.replace("38.0.0", "37.0.0")),
         }
     )
     with pytest.raises(refresh.RefreshError) as excinfo:
@@ -366,9 +359,7 @@ def test_lock_constraints_fail_when_no_release_holds_every_pin():
 
 
 def test_lock_constraints_fail_when_the_tag_serves_no_lock():
-    with pytest.raises(
-        refresh.RefreshError, match="pyproject.toml at tai42-contract-v38.0.0"
-    ):
+    with pytest.raises(refresh.RefreshError, match=r"pyproject\.toml at tai42-contract-v38\.0\.0"):
         refresh.lock_constraints(FakeRaw({}), MONOREPO, KIT_PINS, fake_export)
 
 
@@ -394,9 +385,18 @@ def _repo_files(
     constraints_file = tmp_path / "pypi-constraints.txt"
     constraints_file.write_text(constraints)
     argv = [
-        "--monorepo", MONOREPO, "--studio-repo", STUDIO,
-        "--pins", str(pins_file), "--studio-ref-file", str(ref_file),
-        "--e2e-ref-file", str(e2e_file), "--constraints", str(constraints_file),
+        "--monorepo",
+        MONOREPO,
+        "--studio-repo",
+        STUDIO,
+        "--pins",
+        str(pins_file),
+        "--studio-ref-file",
+        str(ref_file),
+        "--e2e-ref-file",
+        str(e2e_file),
+        "--constraints",
+        str(constraints_file),
     ]
     return pins_file, ref_file, e2e_file, constraints_file, argv
 
@@ -432,7 +432,7 @@ def test_main_rewrites_all_four_inputs_together(tmp_path, capsys):
         github_raw=RAW_OK,
         export=fake_export,
         pypi=FakePyPI(PYPI_OK),
-        sleep=pytest.fail,
+        sleep=never_sleeps,
     )
     assert rc == 0
     assert "tai42-contract==21.0.0\n" in pins_file.read_text()
@@ -460,7 +460,7 @@ def test_main_leaves_files_byte_identical_when_already_current(tmp_path, capsys)
         github_raw=RAW_OK,
         export=fake_export,
         pypi=FakePyPI(PYPI_OK),
-        sleep=pytest.fail,
+        sleep=never_sleeps,
     )
     assert rc == 0
     assert pins_file.read_text() == current
@@ -480,7 +480,7 @@ def test_main_writes_nothing_when_the_studio_side_fails(tmp_path, capsys):
         github_raw=RAW_OK,
         export=fake_export,
         pypi=FakePyPI(PYPI_OK),
-        sleep=pytest.fail,
+        sleep=never_sleeps,
     )
     assert rc == 1
     assert "::error::no stable" in capsys.readouterr().out
@@ -498,7 +498,7 @@ def test_main_writes_nothing_when_the_e2e_side_fails(tmp_path, capsys):
         github_raw=RAW_OK,
         export=fake_export,
         pypi=FakePyPI(PYPI_OK),
-        sleep=pytest.fail,
+        sleep=never_sleeps,
     )
     assert rc == 1
     assert "::error::no release tag for tai42-e2e" in capsys.readouterr().out
@@ -519,9 +519,7 @@ def _failing_export(workspace: Path) -> str:
         (RAW_OK, _failing_export, "uv export failed"),
     ],
 )
-def test_main_writes_nothing_when_the_lock_side_fails(
-    tmp_path, capsys, raw, export, message
-):
+def test_main_writes_nothing_when_the_lock_side_fails(tmp_path, capsys, raw, export, message):
     pins_file, ref_file, e2e_file, constraints_file, argv = _repo_files(tmp_path)
     rc = refresh.main(
         argv,
@@ -529,7 +527,7 @@ def test_main_writes_nothing_when_the_lock_side_fails(
         github_raw=raw,
         export=export,
         pypi=FakePyPI(PYPI_OK),
-        sleep=pytest.fail,
+        sleep=never_sleeps,
     )
     assert rc == 1
     out = capsys.readouterr().out
@@ -547,8 +545,14 @@ def test_main_requires_the_repositories(tmp_path, capsys, monkeypatch):
     pins_file, ref_file, e2e_file, constraints_file, _ = _repo_files(tmp_path)
     rc = refresh.main(
         [
-            "--pins", str(pins_file), "--studio-ref-file", str(ref_file),
-            "--e2e-ref-file", str(e2e_file), "--constraints", str(constraints_file),
+            "--pins",
+            str(pins_file),
+            "--studio-ref-file",
+            str(ref_file),
+            "--e2e-ref-file",
+            str(e2e_file),
+            "--constraints",
+            str(constraints_file),
         ],
         github_get=_github([]),
         github_raw=FakeRaw({}),

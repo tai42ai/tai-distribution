@@ -9,8 +9,9 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-import check_image_alignment as gate
 import pytest
+
+import check_image_alignment as gate
 
 RANGE_FILE = "e2e/docs-demo/marketplace-registry.py"
 
@@ -189,7 +190,8 @@ def test_main_inside_exit_0(tmp_path, capsys):
     assert gate.main(_argv(repo, pins, ref)) == 0
     out = capsys.readouterr().out
     assert out.startswith("aligned:")
-    assert "13.0.0" in out and ">=13.0,<14" in out
+    assert "13.0.0" in out
+    assert ">=13.0,<14" in out
 
 
 def test_main_outside_exit_1(tmp_path, capsys):
@@ -197,7 +199,8 @@ def test_main_outside_exit_1(tmp_path, capsys):
     assert gate.main(_argv(repo, pins, ref)) == 1
     out = capsys.readouterr().out
     assert "::error::platform and studio not aligned" in out
-    assert "13.0.0" in out and ">=11.0,<12" in out
+    assert "13.0.0" in out
+    assert ">=11.0,<12" in out
 
 
 def test_main_bad_sha_exit_2(tmp_path, capsys):

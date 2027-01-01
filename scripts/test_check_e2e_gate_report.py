@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import check_e2e_gate_report as report
 import pytest
+
+import check_e2e_gate_report as report
 
 
 def _case(name: str, outcome: str = "passed", message: str = "") -> str:
@@ -104,7 +105,8 @@ def test_main_all_skipped_exit_1(tmp_path, capsys):
     path = _junit(tmp_path, [_case("a", "skipped"), _case("b", "skipped")])
     assert report.main([str(path)]) == 1
     out = capsys.readouterr().out
-    assert "::error::" in out and "no test ran" in out
+    assert "::error::" in out
+    assert "no test ran" in out
 
 
 def test_main_empty_run_exit_1(tmp_path, capsys):
@@ -131,6 +133,13 @@ def test_main_errors_exit_1(tmp_path, capsys):
 def test_main_malformed_xml_exit_2(tmp_path, capsys):
     path = tmp_path / "junit.xml"
     path.write_text("not xml")
+    assert report.main([str(path)]) == 2
+    assert "::error::" in capsys.readouterr().out
+
+
+def test_main_report_declaring_an_entity_exit_2(tmp_path, capsys):
+    path = tmp_path / "junit.xml"
+    path.write_text('<!DOCTYPE r [<!ENTITY a "a">]><testsuite tests="1" skipped="0" failures="0" errors="0"/>')
     assert report.main([str(path)]) == 2
     assert "::error::" in capsys.readouterr().out
 
