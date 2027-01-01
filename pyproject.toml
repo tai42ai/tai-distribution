@@ -1,7 +1,7 @@
 [dependency-groups]
 lint = ["ruff==0.17.8", "pyright==1.1.414", "vulture==2.17", "import-linter==2.18"]
 # What the scripts, the compose checks and their tests import.
-dev = [{ include-group = "lint" }, "defusedxml>=0.7", "packaging>=24", "pytest>=8", "pyyaml>=6", "tai42-kit"]
+dev = [{ include-group = "lint" }, "defusedxml>=0.7", "packaging>=26.4", "pytest>=8", "pyyaml>=6.0.5", "tai42-kit"]
 
 [tool.ruff]
 extend = ".tai42-lint/ruff.toml"
