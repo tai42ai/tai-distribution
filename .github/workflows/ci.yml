@@ -693,3 +693,23 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
       - name: pytest the image scripts
         run: uv run --locked pytest scripts -q
+
+  # The one required status: green only when every other job passed or was skipped by its
+  # own condition.
+  ci-ok:
+    needs: [changes, reuse, lint, hadolint-scan, hadolint, resolve-manifest, build-image, build-smoke, compose-config, alignment, alignment-script-tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Every job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          # The jobs whose own condition may skip them.
+          MAY_SKIP: '["lint", "hadolint-scan", "hadolint", "resolve-manifest", "build-image", "compose-config", "alignment", "alignment-script-tests"]'
+        run: |
+          jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<<"$NEEDS"
+          jq -e --argjson may_skip "$MAY_SKIP" \
+            'all(to_entries[]; .value.result == "success"
+              or (.value.result == "skipped" and (.key | IN($may_skip[]))))' <<<"$NEEDS" >/dev/null \
+            || { echo "::error::a job failed, was cancelled, or was skipped without leave"; exit 1; }
