@@ -40,13 +40,12 @@ defaults:
 jobs:
   # Classify the push/PR as a version-only bump (a release-please train branch, or
   # a diff that only touches CHANGELOG.md, .release-please-manifest.json, and the
-  # version stamps of manifests — the release-please x-release-please-version lines
-  # in docker/Dockerfile and charts/tai/Chart.yaml included). The heavy lanes
-  # (smoke image build, PyPI manifest resolve) gate on this output so a release
-  # train and the version-bump merge to main do not rebuild the smoke image for a
-  # change that alters no shipped code — the tag release workflow builds and
-  # publishes the real images. Fail-safe: any case it cannot
-  # classify leaves version_only=false, so the heavy lanes run.
+  # version stamps of manifests, the x-release-please-version line in
+  # docker/Dockerfile included). The heavy lanes (smoke image build, PyPI manifest
+  # resolve) gate on this output so a release train does not build the smoke image for
+  # a change that alters no shipped code; the tag release workflow builds and
+  # publishes the real images. Fail-safe: any case it cannot classify, a binary file or
+  # a failed diff included, leaves version_only=false, so the heavy lanes run.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -83,15 +82,20 @@ jobs:
           if [[ -z "${base}" || "${base}" =~ ^0+$ ]]; then emit false; exit 0; fi
           if ! git rev-parse -q --verify "${base}^{commit}" >/dev/null; then emit false; exit 0; fi
 
-          mapfile -t files < <(git diff --name-only "${base}" "${head}")
-          if [[ ${#files[@]} -eq 0 ]]; then emit false; exit 0; fi
+          # A diff that cannot be read, or that names no file => run heavy.
+          files=$(git diff --no-renames --name-only "${base}" "${head}") || { emit false; exit 0; }
+          if [[ -z "${files}" ]]; then emit false; exit 0; fi
 
           version_only=true
-          for f in "${files[@]}"; do
-            [[ -z "${f}" ]] && continue
+          while IFS= read -r f; do
             case "${f}" in
               CHANGELOG.md|*/CHANGELOG.md|.release-please-manifest.json) continue ;;
             esac
+            diff=$(git diff --no-renames --unified=0 "${base}" "${head}" -- "${f}") || { emit false; exit 0; }
+            # The header ends at its `+++` line. A change that shows no line (a binary file, an
+            # empty one) and a changed file mode are no version stamp.
+            lines=$(sed '1,/^+++ /d' <<<"${diff}" | grep -a '^[+-]' || true)
+            if [[ -z "${lines}" || "${diff}" == *$'\nold mode '* ]]; then version_only=false; break; fi
             # Every added/removed content line in this file must be a version stamp.
             while IFS= read -r line; do
               content="${line:1}"
@@ -100,9 +104,9 @@ jobs:
               if printf '%s' "${content}" | grep -Eq '^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"[^"]*",?[[:space:]]*$'; then continue; fi
               case "${content}" in *x-release-please-version*) continue ;; esac
               version_only=false; break
-            done < <(git diff --unified=0 "${base}" "${head}" -- "${f}" | grep -E '^[+-]' | grep -Ev '^(\+\+\+|---)' || true)
+            done <<<"${lines}"
             [[ "${version_only}" == false ]] && break
-          done
+          done <<<"${files}"
 
           emit "${version_only}"
 
