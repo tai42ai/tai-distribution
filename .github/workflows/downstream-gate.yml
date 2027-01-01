@@ -42,6 +42,10 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   downstream:
     if: inputs.build_repo != ''

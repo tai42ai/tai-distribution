@@ -47,9 +47,14 @@ concurrency:
   group: refresh-image-inputs
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   refresh:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,8 +85,21 @@ jobs:
           git checkout -B refresh-image-inputs
           git add docker/pypi-requirements.txt docker/pypi-constraints.txt docker/STUDIO_REF docker/E2E_REF
           git commit -m "fix(image): track the latest platform, studio and e2e releases"
-          git push -f origin refresh-image-inputs
-          pr=$(gh pr list --head refresh-image-inputs --json url --jq '.[0].url')
+          # `--head` matches a fork's branch of this name too; only our own PR counts.
+          pr=$(gh pr list --head refresh-image-inputs --json url,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not)) | .[0].url // empty')
+          # A push restarts the PR's checks, so an open PR that already holds this exact
+          # tree is left as it is.
+          branch_tree=''
+          if [ -n "$pr" ]; then
+            git fetch --quiet --depth=1 origin refs/heads/refresh-image-inputs
+            branch_tree=$(git rev-parse 'FETCH_HEAD^{tree}')
+          fi
+          if [ "$branch_tree" = "$(git rev-parse 'HEAD^{tree}')" ]; then
+            echo "$pr already holds these inputs; nothing to push"
+          else
+            git push -f origin refresh-image-inputs
+          fi
           if [ -z "$pr" ]; then
             pr=$(gh pr create --fill --head refresh-image-inputs)
           fi

@@ -12,8 +12,8 @@ permissions:
 # Superseded PR runs are cancelled; a run on main never is, so every main commit
 # reaches its own conclusion and the release lane can gate on it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
 
 env:
   # Local-only smoke tag. Built and scanned by `build-image`. Never pushed.
@@ -33,6 +33,10 @@ env:
   # below the image's held version is caught here.
   PROBE_PLUGINS: 'tai42-monitoring-langfuse tai42-storage-s3'
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # Classify the push/PR as a version-only bump (a release-please train branch, or
   # a diff that only touches CHANGELOG.md, .release-please-manifest.json, and the
@@ -45,6 +49,7 @@ jobs:
   # classify leaves version_only=false, so the heavy lanes run.
   changes:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       version_only: ${{ steps.classify.outputs.version_only }}
     steps:
@@ -104,6 +109,7 @@ jobs:
   # An identical tree already proven green by a pull-request run is not re-tested; the run still concludes success for the release gate.
   reuse:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       actions: write
       contents: read
@@ -127,6 +133,7 @@ jobs:
     needs: reuse
     if: ${{ needs.reuse.outputs.should_skip != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -148,6 +155,7 @@ jobs:
     needs: [reuse, hadolint-scan]
     if: ${{ needs.reuse.outputs.should_skip != 'true' && !cancelled() }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: All Dockerfile lints green
         run: |
@@ -169,6 +177,7 @@ jobs:
     needs: [reuse, changes]
     if: ${{ needs.reuse.outputs.should_skip != 'true' && needs.changes.outputs.version_only != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -222,6 +231,7 @@ jobs:
     needs: [reuse, resolve-manifest, changes]
     if: ${{ needs.reuse.outputs.should_skip != 'true' && needs.changes.outputs.version_only != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pull Docker Hub images through the mirror
@@ -509,6 +519,7 @@ jobs:
     needs: [changes, reuse, resolve-manifest, build-image]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Image path upstream jobs succeeded or were skipped
         env:
@@ -536,6 +547,7 @@ jobs:
     needs: reuse
     if: ${{ needs.reuse.outputs.should_skip != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pull Docker Hub images through the mirror
@@ -624,6 +636,7 @@ jobs:
     needs: reuse
     if: ${{ needs.reuse.outputs.should_skip != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -651,6 +664,7 @@ jobs:
     needs: reuse
     if: ${{ needs.reuse.outputs.should_skip != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -673,6 +687,7 @@ jobs:
     needs: reuse
     if: ${{ needs.reuse.outputs.should_skip != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
