@@ -118,7 +118,7 @@ key is minted by the owner.
 If the identity store is ever lost with no backup export, re-mint one surviving
 owner key on the deployment host with `docker compose exec serve tai setup
 --recover`; the [backup and restore
-guide](https://tai42.ai/operate/backup-and-restore) carries the detail.
+guide](https://docs.tai42.ai/operate/backup-and-restore) carries the detail.
 
 ### Adding plugins
 
@@ -334,26 +334,27 @@ host's own, found on `SANDBOX_LOCAL_BASE_PATH`.
 
 ## Upgrading
 
-Read the release notes first: they say which of the two ways below the release needs. Compose
-shown; the same steps apply to any runner.
+Read the release notes first: they say which of these ways the release needs. The platform's
+own notes are the [releases](https://github.com/tai42ai/tai42/releases) of the packages whose
+versions moved in `docker/pypi-requirements.txt`. Compose shown; the same steps apply to any runner.
 
 - [Upgrade in place](#upgrade-in-place) keeps your data. Most releases take this way.
-- [Start again with empty databases](#start-again-with-empty-databases) is for a release whose notes
-  ask for it. Its server does not start on an older database.
+- [Start on a new server](https://docs.tai42.ai/self-hosted/upgrades#steps-a-release-can-ask-for) is for
+  a release whose server does not start on an older database. You export on the old version and import
+  on the new server, and the old server stays until you have checked the new one.
+- [Start again with empty databases](#start-again-with-empty-databases) is for such a release too, where
+  you do not need the old data: it deletes it.
 
 ### Upgrade in place
 
-**Snapshot the database first.** A release may ship new migrations, and the
-chain rolls forward only — there are no down-migrations. Take a snapshot before
-upgrading (a managed Postgres point-in-time-recovery restore point, or a
-`pg_dump` of the compose volume) so a bad upgrade is recoverable by restoring
-the snapshot and re-running the older image, not by reversing the schema.
+**Back up first.** The [upgrade guide](https://docs.tai42.ai/self-hosted/upgrades) has the backup, which
+stops the whole stack and copies all of its data, and the way back to the release that made it.
 
 Move this checkout to the new release's tag, `vX.Y.Z`, and set `TAI_VERSION=X.Y.Z` in `.env`. Then:
 
 ```sh
 cd compose
-# 1. Pull the new image and stop the app services. Postgres and Redis keep running.
+# 1. Pull the new image and stop the app services.
 docker compose pull
 docker compose stop serve backend metrics
 
@@ -541,7 +542,7 @@ docker/STUDIO_REF      tai-studio commit SHA the release image builds from
 docker/E2E_REF         tai42-e2e suite tag the e2e gate runs; the image's ai.tai42.e2e.ref label
 compose/               Docker Compose bundle (core stack + profiles)
 compose/langfuse/      standalone Langfuse 4 stack (optional monitoring)
-.github/actions/       the e2e gate (composite action) the release and CI run
+.github/actions/       the composite actions of the workflows (the e2e gate, the update test, …)
 .github/workflows/     release + CI
 ```
 
@@ -632,7 +633,7 @@ things in `compose/docker-compose.yml` make that safe:
 ## Self-hosting docs
 
 Transport, environment, and config-provider guidance for running a server for
-real lives in the [deploy guide](https://tai42.ai/guides/deploy).
+real lives in the [deploy guide](https://docs.tai42.ai/guides/deploy).
 
 ## License
 
