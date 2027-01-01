@@ -202,7 +202,7 @@ runs:
       env:
         REPO_ROOT: ${{ steps.label.outputs.repo-root }}
         SCRATCH: ${{ steps.label.outputs.scratch }}
-      run: python3 "${REPO_ROOT}/scripts/check_e2e_gate_report.py" "${SCRATCH}/junit.xml"
+      run: uv run --project "${REPO_ROOT}" --locked python "${REPO_ROOT}/scripts/check_e2e_gate_report.py" "${SCRATCH}/junit.xml"
 
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: ${{ !cancelled() && steps.suite.outcome != 'skipped' }}

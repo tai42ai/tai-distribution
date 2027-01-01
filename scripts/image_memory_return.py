@@ -114,10 +114,7 @@ def held_share(base_kb: int, peak_kb: int, idle_kb: int) -> float:
     """The share of the burst's growth (peak over base) still resident when idle."""
     growth = peak_kb - base_kb
     if growth <= 0:
-        raise ProbeError(
-            f"peak {peak_kb} kB is not above the base {base_kb} kB;"
-            " the burst grew nothing to measure"
-        )
+        raise ProbeError(f"peak {peak_kb} kB is not above the base {base_kb} kB; the burst grew nothing to measure")
     if idle_kb > peak_kb:
         raise ProbeError(f"idle {idle_kb} kB exceeds the peak {peak_kb} kB")
     return max(idle_kb - base_kb, 0) / growth
@@ -147,7 +144,7 @@ def _mb(kb: int) -> int:
 def _document_text(seed: int, doc_kb: int) -> str:
     from tai42_kit.utils.data.jq_worker import envelope
 
-    rnd = random.Random(seed)
+    rnd = random.Random(seed)  # noqa: S311 - the same made-up documents on every run, no secret
     items = []
     size = 0
     while size < doc_kb * 1024:
@@ -187,6 +184,7 @@ def _idle_rss() -> int:
 
 
 def run() -> None:
+    """Run the burst and hold the share of its growth still resident to the bound."""
     from tai42_kit.utils.data.jq_library import NO_LIBRARY
     from tai42_kit.utils.data.jq_worker import JqProgram, compile_job
 
@@ -227,6 +225,7 @@ def run() -> None:
 
 
 def main() -> int:
+    """Run the probe; the exit code."""
     try:
         run()
     except ProbeError as exc:

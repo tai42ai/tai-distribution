@@ -348,7 +348,7 @@ jobs:
           set -euo pipefail
           : > "$RUNNER_TEMP/probe-versions.txt"
           for plugin in ${PROBE_PLUGINS}; do
-            versions="$(uv run --python 3.13 --with packaging \
+            versions="$(uv run --locked \
               python scripts/select_probe_plugins.py \
               --manifest docker/pypi-requirements.txt --plugin "${plugin}")"
             accept="$(printf '%s\n' "${versions}" | sed -n 's/^accept=//p')"
@@ -618,6 +618,26 @@ jobs:
       - name: compose host sandboxes
         run: python compose/tests/host_sandbox.py
 
+  # The shared lints of the repository's Python files, from its locked environment,
+  # and the circular imports and repeated code of the whole tree.
+  lint:
+    needs: reuse
+    if: ${{ needs.reuse.outputs.should_skip != 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - run: uv sync --locked
+      - name: Lint the Python files
+        uses: tai42ai/tai42-lint/.github/actions/lint@v0.1.0
+        with:
+          run: python
+      - name: Lint the repository
+        if: ${{ !cancelled() }}
+        uses: tai42ai/tai42-lint/.github/actions/lint@v0.1.0
+        with:
+          run: repo
+
   # Image-input agreement gate, the same checks release.yml runs at the tag:
   # the pinned tai42-contract version in docker/pypi-requirements.txt must lie
   # inside the contract range the pinned studio commit (docker/STUDIO_REF)
@@ -637,7 +657,7 @@ jobs:
       - name: Pinned contract version is inside the studio's declared range
         env:
           STUDIO_REPO_URL: https://github.com/${{ github.repository_owner }}/tai-studio.git
-        run: uv run --python 3.13 --with packaging python scripts/check_image_alignment.py --studio-repo "$STUDIO_REPO_URL"
+        run: uv run --locked python scripts/check_image_alignment.py --studio-repo "$STUDIO_REPO_URL"
       - name: Pinned e2e suite tag exists in the suite repository
         env:
           SUITE_REPO_URL: https://github.com/${{ github.repository_owner }}/tai42.git
@@ -648,8 +668,7 @@ jobs:
   # and the e2e gate's report check (scripts/check_e2e_gate_report.py), so a
   # regression in a gate is caught before it runs on a tag, and the image-input refresh
   # (scripts/refresh_image_inputs.py), so a regression is caught before a release
-  # dispatch runs it. The gate needs `packaging`; uv supplies the pinned
-  # interpreter, pytest and packaging.
+  # dispatch runs it.
   alignment-script-tests:
     needs: reuse
     if: ${{ needs.reuse.outputs.should_skip != 'true' }}
@@ -658,4 +677,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
       - name: pytest the image scripts
-        run: uv run --python 3.13 --with pytest --with packaging pytest scripts -q
+        run: uv run --locked pytest scripts -q

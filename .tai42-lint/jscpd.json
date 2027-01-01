@@ -1,0 +1,33 @@
+{
+  "format": ["python", "typescript", "tsx", "astro"],
+  "formatsExts": {
+    "typescript": ["ts", "mts", "cts", "js", "mjs", "cjs"]
+  },
+  "crossFormats": ["typescript,tsx"],
+  "minTokens": 50,
+  "minLines": 5,
+  "ignorePattern": [
+    "(?m)^[ \\t]*(?:from \\S+ import[ \\t]*\\((?:[^)#]|#[^\\n]*)*\\)|from \\S+ import |import )[^\\n]*$",
+    "(?m)^import[^;\\n]*\\{[^}]*\\}[^;\\n]*;",
+    "(?s)def[ \\t]+\\w+(?:\\[[^\\n]*\\])?\\(\\n(?:[^()]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))*\\)[^:\\n]*:"
+  ],
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/.venv/**",
+    "**/.tai42-lint/**",
+    "**/fixtures/**",
+    "**/generated/**",
+    "**/*.d.ts",
+    "**/tests/**",
+    "**/test_*.py",
+    "**/*_test.py",
+    "**/conftest.py",
+    "**/*.test.{ts,tsx,mts,cts,astro,js,mjs,cjs}",
+    "**/*.spec.{ts,tsx,mts,cts,astro,js,mjs,cjs}",
+    "**/test-*.{ts,tsx,mts,cts,astro,js,mjs,cjs}",
+    "**/e2e/**"
+  ],
+  "gitignore": true,
+  "exitCode": 1
+}

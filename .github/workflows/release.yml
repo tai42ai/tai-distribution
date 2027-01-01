@@ -49,7 +49,7 @@ jobs:
       - name: Pinned contract version is inside the studio's declared range
         env:
           STUDIO_REPO_URL: https://github.com/${{ github.repository_owner }}/tai-studio.git
-        run: uv run --python 3.13 --with packaging python scripts/check_image_alignment.py --studio-repo "$STUDIO_REPO_URL"
+        run: uv run --locked python scripts/check_image_alignment.py --studio-repo "$STUDIO_REPO_URL"
       - name: Pinned e2e suite tag exists in the suite repository
         env:
           SUITE_REPO_URL: https://github.com/${{ github.repository_owner }}/tai42.git

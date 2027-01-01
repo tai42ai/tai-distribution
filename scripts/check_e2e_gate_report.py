@@ -20,9 +20,15 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+from defusedxml import DefusedXmlException
+from defusedxml.ElementTree import ParseError, fromstring
+
+if TYPE_CHECKING:
+    from xml.etree.ElementTree import Element
 
 _COUNTS = ("tests", "skipped", "failures", "errors")
 
@@ -33,6 +39,8 @@ class ReportError(Exception):
 
 @dataclass
 class Tally:
+    """The counts of a junit report and its failed and errored cases."""
+
     tests: int = 0
     skipped: int = 0
     failures: int = 0
@@ -41,10 +49,11 @@ class Tally:
 
     @property
     def ran(self) -> int:
+        """The tests that ran and passed."""
         return self.tests - self.skipped - self.failures - self.errors
 
 
-def _count(suite: ET.Element, name: str, path: Path) -> int:
+def _count(suite: Element, name: str, path: Path) -> int:
     value = suite.get(name)
     if value is None:
         raise ReportError(f"{path}: a testsuite has no {name} count")
@@ -57,8 +66,8 @@ def _count(suite: ET.Element, name: str, path: Path) -> int:
 def read_tally(path: Path) -> Tally:
     """Sum the counts of every testsuite in a junit report and name its broken cases."""
     try:
-        root = ET.parse(path).getroot()
-    except ET.ParseError as exc:
+        root = fromstring(path.read_bytes())
+    except (ParseError, DefusedXmlException) as exc:
         raise ReportError(f"{path} is not a junit report: {exc}") from exc
     suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
     if not suites:
@@ -76,6 +85,7 @@ def read_tally(path: Path) -> Tally:
 
 
 def summary_text(tally: Tally) -> str:
+    """The tally as the markdown of a step summary."""
     lines = [
         "### e2e gate",
         "",
@@ -92,13 +102,12 @@ def summary_text(tally: Tally) -> str:
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("junit", type=Path)
-    parser.add_argument(
-        "--summary", type=Path, default=os.environ.get("GITHUB_STEP_SUMMARY") or None
-    )
+    parser.add_argument("--summary", type=Path, default=os.environ.get("GITHUB_STEP_SUMMARY") or None)
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Print the tally and the verdict; the exit code."""
     args = _parse_args(argv)
     try:
         tally = read_tally(args.junit)
@@ -106,10 +115,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::error::{exc}")
         return 2
 
-    print(
-        f"e2e gate: {tally.ran} ran, {tally.skipped} skipped, "
-        f"{tally.failures} failed, {tally.errors} errors"
-    )
+    print(f"e2e gate: {tally.ran} ran, {tally.skipped} skipped, {tally.failures} failed, {tally.errors} errors")
     if args.summary is not None:
         with args.summary.open("a", encoding="utf-8") as fh:
             fh.write(summary_text(tally))

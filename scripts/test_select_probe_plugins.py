@@ -9,8 +9,10 @@ from __future__ import annotations
 import io
 import json
 import urllib.error
+from email.message import Message
 
 import pytest
+
 import select_probe_plugins as sel
 
 
@@ -65,9 +67,7 @@ def test_admits_true_when_no_core_requirement_declared():
 def test_admits_ignores_extra_gated_core_requirement():
     # A core requirement behind an unrequested extra is not applied by a plain
     # install, so it does not make the release incompatible.
-    assert sel.admits(
-        ['tai42-contract<14,>=13.2; extra == "legacy"'], "14.0.0", "6.0.1"
-    )
+    assert sel.admits(['tai42-contract<14,>=13.2; extra == "legacy"'], "14.0.0", "6.0.1")
 
 
 # --- select_probe_versions ----------------------------------------------------
@@ -154,7 +154,8 @@ def test_prerelease_is_not_a_candidate():
 
 
 def _fake_opener(payloads):
-    def opener(url, timeout=None):
+    def opener(url, *, timeout):
+        assert timeout > 0
         if url not in payloads:
             raise AssertionError(f"unexpected url: {url}")
         return io.BytesIO(json.dumps(payloads[url]).encode())
@@ -166,12 +167,8 @@ def test_fetch_catalog_reads_per_release_metadata():
     base = "https://pypi.org/pypi/plug"
     payloads = {
         f"{base}/json": {"releases": {"1.0.0": [], "1.1.0": []}},
-        f"{base}/1.0.0/json": {
-            "info": {"requires_dist": ["tai42-contract<14,>=13.2"], "yanked": False}
-        },
-        f"{base}/1.1.0/json": {
-            "info": {"requires_dist": ["tai42-contract<15,>=14.0"], "yanked": True}
-        },
+        f"{base}/1.0.0/json": {"info": {"requires_dist": ["tai42-contract<14,>=13.2"], "yanked": False}},
+        f"{base}/1.1.0/json": {"info": {"requires_dist": ["tai42-contract<15,>=14.0"], "yanked": True}},
     }
     catalog = sel.fetch_catalog("plug", opener=_fake_opener(payloads))
     assert catalog == {
@@ -194,7 +191,8 @@ def _failing_opener(errors, payload):
     """Raise each of `errors` in turn, then serve `payload`; `calls` counts the requests."""
     calls = []
 
-    def opener(url, timeout=None):
+    def opener(url, *, timeout):
+        assert timeout > 0
         calls.append(url)
         if len(calls) <= len(errors):
             raise errors[len(calls) - 1]
@@ -204,7 +202,7 @@ def _failing_opener(errors, payload):
 
 
 def _http_error(code):
-    return urllib.error.HTTPError("u", code, "status", None, None)
+    return urllib.error.HTTPError("u", code, "status", Message(), None)
 
 
 @pytest.mark.parametrize(

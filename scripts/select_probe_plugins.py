@@ -39,8 +39,8 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
@@ -87,18 +87,14 @@ def _core_specifiers(requires_dist: list[str] | None) -> dict[str, SpecifierSet]
     return specifiers
 
 
-def admits(
-    requires_dist: list[str] | None, pinned_contract: str, pinned_kit: str
-) -> bool:
+def admits(requires_dist: list[str] | None, pinned_contract: str, pinned_kit: str) -> bool:
     """Whether a release's core requirements contain the pinned core versions."""
     specifiers = _core_specifiers(requires_dist)
     contract = specifiers.get(_CONTRACT)
     kit = specifiers.get(_KIT)
-    if contract is not None and not contract.contains(pinned_contract, prereleases=True):
-        return False
-    if kit is not None and not kit.contains(pinned_kit, prereleases=True):
-        return False
-    return True
+    return (contract is None or contract.contains(pinned_contract, prereleases=True)) and (
+        kit is None or kit.contains(pinned_kit, prereleases=True)
+    )
 
 
 def select_probe_versions(
@@ -175,9 +171,7 @@ def _get_json(url: str, opener: Callable) -> dict:
         time.sleep(_FETCH_RETRY_SECONDS)
 
 
-def fetch_catalog(
-    plugin: str, opener: Callable = urllib.request.urlopen
-) -> dict[str, dict]:
+def fetch_catalog(plugin: str, opener: Callable = urllib.request.urlopen) -> dict[str, dict]:
     """Build the release catalog for a plugin from PyPI's JSON API.
 
     The project JSON lists every release; the per-release JSON carries that
@@ -213,14 +207,13 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Print the two probe versions; the exit code."""
     args = _parse_args(argv)
     try:
         manifest_text = Path(args.manifest).read_text(encoding="utf-8")
         pinned_contract, pinned_kit = core_pins(manifest_text)
         catalog = fetch_catalog(args.plugin)
-        accept, refuse = select_probe_versions(
-            catalog, pinned_contract, pinned_kit, args.plugin
-        )
+        accept, refuse = select_probe_versions(catalog, pinned_contract, pinned_kit, args.plugin)
     except (ProbeError, AlignmentError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

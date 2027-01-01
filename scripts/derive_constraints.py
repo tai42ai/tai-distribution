@@ -45,19 +45,15 @@ def emit_from_venv() -> list[str]:
             raise DeriveError(f"{name} is installed without a version")
         existing = pins.get(name)
         if existing is not None and existing != version:
-            raise DeriveError(
-                f"{name} is installed at two versions: {existing} and {version}"
-            )
+            raise DeriveError(f"{name} is installed at two versions: {existing} and {version}")
         pins[name] = version
     if not pins:
-        raise DeriveError(
-            "no distribution is installed in this environment; "
-            "the constraints file would be empty"
-        )
+        raise DeriveError("no distribution is installed in this environment; the constraints file would be empty")
     return [f"{name}=={pins[name]}" for name in sorted(pins)]
 
 
 def main() -> int:
+    """Print the constraints file; the exit code."""
     try:
         lines = emit_from_venv()
     except DeriveError as exc:

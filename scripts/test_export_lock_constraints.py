@@ -5,8 +5,9 @@
 
 from __future__ import annotations
 
-import export_lock_constraints as export
 import pytest
+
+import export_lock_constraints as export
 
 PYPROJECT = """\
 [project]
@@ -68,19 +69,28 @@ dev = [{ name = "pluggy" }]
 name = "colorama"
 version = "0.4.6"
 source = { registry = "https://pypi.org/simple" }
-wheels = [{ url = "https://files.example/colorama-0.4.6-py3-none-any.whl", hash = "sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6" }]
+
+[[package.wheels]]
+url = "https://files.example/colorama-0.4.6-py3-none-any.whl"
+hash = "sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6"
 
 [[package]]
 name = "idna"
 version = "3.10"
 source = { registry = "https://pypi.org/simple" }
-wheels = [{ url = "https://files.example/idna-3.10-py3-none-any.whl", hash = "sha256:946d195a0d259cbba61165e88e65941f16e9b36ea6ddb97f00452bae8b1287d3" }]
+
+[[package.wheels]]
+url = "https://files.example/idna-3.10-py3-none-any.whl"
+hash = "sha256:946d195a0d259cbba61165e88e65941f16e9b36ea6ddb97f00452bae8b1287d3"
 
 [[package]]
 name = "pluggy"
 version = "1.6.0"
 source = { registry = "https://pypi.org/simple" }
-wheels = [{ url = "https://files.example/pluggy-1.6.0-py3-none-any.whl", hash = "sha256:e920276dd6813095e9377c0bc5566d94c932c33b27a3e3945d8389c374dd4746" }]
+
+[[package.wheels]]
+url = "https://files.example/pluggy-1.6.0-py3-none-any.whl"
+hash = "sha256:e920276dd6813095e9377c0bc5566d94c932c33b27a3e3945d8389c374dd4746"
 """
 
 

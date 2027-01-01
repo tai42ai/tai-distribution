@@ -37,25 +37,21 @@ class ExportError(Exception):
 
 def export_constraints(workspace: Path) -> str:
     """The constraints text of the lock in `workspace`."""
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 the arguments are the constant above
         EXPORT, cwd=workspace, capture_output=True, text=True, check=False
     )
     if result.returncode != 0:
-        raise ExportError(
-            f"uv export in {workspace} exited {result.returncode}: "
-            f"{result.stderr.strip()}"
-        )
+        raise ExportError(f"uv export in {workspace} exited {result.returncode}: {result.stderr.strip()}")
     lock = tomllib.loads((workspace / "uv.lock").read_text(encoding="utf-8"))
     members = lock["manifest"]["members"]
     pins = sorted(
-        f"{package['name']}=={package['version']}\n"
-        for package in lock["package"]
-        if package["name"] in members
+        f"{package['name']}=={package['version']}\n" for package in lock["package"] if package["name"] in members
     )
     return "".join([result.stdout, "# The workspace's own packages\n", *pins])
 
 
 def main(argv: list[str]) -> int:
+    """Print the constraints file of the named workspace; the exit code."""
     if len(argv) != 1:
         print("usage: export_lock_constraints.py <workspace>", file=sys.stderr)
         return 2
