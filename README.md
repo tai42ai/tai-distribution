@@ -334,13 +334,16 @@ host's own, found on `SANDBOX_LOCAL_BASE_PATH`.
 
 ## Upgrading
 
-Read the release notes first: they say which of the two ways below the release needs. The platform's
+Read the release notes first: they say which of these ways the release needs. The platform's
 own notes are the [releases](https://github.com/tai42ai/tai42/releases) of the packages whose
 versions moved in `docker/pypi-requirements.txt`. Compose shown; the same steps apply to any runner.
 
 - [Upgrade in place](#upgrade-in-place) keeps your data. Most releases take this way.
-- [Start again with empty databases](#start-again-with-empty-databases) is for a release whose notes
-  ask for it. Its server does not start on an older database.
+- [Start on a new server](https://docs.tai42.ai/self-hosted/upgrades#steps-a-release-can-ask-for) is for
+  a release whose server does not start on an older database. You export on the old version and import
+  on the new server, and the old server stays until you have checked the new one.
+- [Start again with empty databases](#start-again-with-empty-databases) is for such a release too, where
+  you do not need the old data: it deletes it.
 
 ### Upgrade in place
 
