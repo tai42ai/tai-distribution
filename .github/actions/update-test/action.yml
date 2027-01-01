@@ -1,0 +1,196 @@
+# The update test: a server of the previous release updates to a locally built
+# platform image with its saved data, and what was saved is read back.
+#
+# The previous release is the one whose image the registry serves as `latest`; the
+# image's version label names the bundle's tag. Its bundle starts with the auth
+# gate on, and a preset and a hook on it are saved through the API. The stack is
+# then removed with its volumes kept, and the bundle of this checkout starts on
+# them with the image under test, its config dir and `.env` made anew from its own
+# example files, so the test holds the image to the saved data and not to the
+# previous release's config files.
+#
+# The test passes when the stack is up and both are read back by name, and when
+# `db-migrate` refuses a member by its checksum: a release may rewrite a released
+# member, and then only the refusal is proven. Anything else fails. The verdict is
+# written to the job's summary.
+#
+# The compose project is named by `project-name`; it is torn down with its
+# volumes, and the local image tag removed, whatever the outcome. On a failure the
+# stack's logs are dumped before teardown.
+name: update-test
+description: Update a server of the previous release to the image and read its saved data back.
+
+inputs:
+  image:
+    description: Local reference of the platform image under test.
+    required: true
+  project-name:
+    description: >-
+      Compose project name for the test's stack; unique on the host. Also the image
+      under test's local tag and the name of what the test saves.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Pull the previous release's image and fetch its tag
+      id: previous
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        PROJECT: ${{ inputs.project-name }}
+      run: |
+        set -euo pipefail
+        repo_root="$(cd "${GITHUB_ACTION_PATH}/../../.." && pwd)"
+        scratch="${RUNNER_TEMP}/update-test-${PROJECT}"
+        mkdir "${scratch}"
+        serve="$(TAI_VERSION=latest POSTGRES_PASSWORD=unused \
+          docker compose --env-file "${repo_root}/compose/.env.example" \
+          -f "${repo_root}/compose/docker-compose.yml" config --format json | jq -e .services.serve)"
+        latest="$(jq -er .image <<< "${serve}")"
+        port="$(jq -er '.ports[0].published' <<< "${serve}")"
+        docker pull -q "${latest}"
+        version="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "${latest}")"
+        git -C "${repo_root}" fetch -q --depth 1 origin "refs/tags/v${version}:refs/tags/v${version}"
+        image_tag="${latest%:latest}:${PROJECT}"
+        docker tag "${IMAGE}" "${image_tag}"
+        setup_token="$(openssl rand -hex 24)"
+        echo "::add-mask::${setup_token}"
+        (
+          umask 077
+          printf '%s' "${setup_token}" > "${scratch}/setup-token"
+          openssl rand -hex 24 > "${scratch}/postgres-password"
+        )
+        echo "previous release: ${version}"
+        {
+          echo "repo-root=${repo_root}"
+          echo "scratch=${scratch}"
+          echo "version=${version}"
+          echo "image-tag=${image_tag}"
+          echo "url=http://127.0.0.1:${port}"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Start the previous release's bundle
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project-name }}
+        REPO_ROOT: ${{ steps.previous.outputs.repo-root }}
+        SCRATCH: ${{ steps.previous.outputs.scratch }}
+        VERSION: ${{ steps.previous.outputs.version }}
+      run: bash "${GITHUB_ACTION_PATH}/start-bundle.sh" "refs/tags/v${VERSION}" "${SCRATCH}/previous" "${VERSION}"
+
+    - name: Mint the owner key and save a preset and a hook on it
+      shell: bash
+      env:
+        NAME: ${{ inputs.project-name }}
+        SCRATCH: ${{ steps.previous.outputs.scratch }}
+        URL: ${{ steps.previous.outputs.url }}
+      run: |
+        set -euo pipefail
+        body="$(jq -n --arg token "$(cat "${SCRATCH}/setup-token")" \
+          '{setup_token: $token, owner_display_name: "update test owner"}')"
+        if ! setup="$(curl --fail-with-body -sS -H 'Content-Type: application/json' \
+          --data "${body}" "${URL}/api/setup")"; then
+          echo "::error::POST /api/setup failed: ${setup}"
+          exit 1
+        fi
+        key="$(jq -er .data.api_key <<< "${setup}")"
+        echo "::add-mask::${key}"
+        (umask 077 && printf '%s' "${key}" > "${SCRATCH}/key")
+        key_id="$(jq -er .data.key_user_id <<< "${setup}")"
+        jq -n --arg name "${NAME}" \
+          '{name: $name, base_tool: "current_time_info", description: "The current time."}' \
+          | curl --fail-with-body -sS -H "Authorization: Bearer ${key}" \
+            -H 'Content-Type: application/json' --data @- "${URL}/api/presets"
+        jq -n --arg name "${NAME}" --arg runs_as "${key_id}" \
+          '{name: $name, topic: $name, target_kind: "tool", target_name: $name, runs_as: $runs_as}' \
+          | curl --fail-with-body -sS -H "Authorization: Bearer ${key}" \
+            -H 'Content-Type: application/json' --data @- "${URL}/api/hooks"
+
+    # Without a compose file Compose finds the project's own containers and
+    # networks, whichever release's bundle made them.
+    - name: Remove the previous release's stack, its volumes kept
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project-name }}
+      run: docker compose -p "${PROJECT}" down
+
+    - name: Start this checkout's bundle on the saved data
+      id: update
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project-name }}
+        REPO_ROOT: ${{ steps.previous.outputs.repo-root }}
+        SCRATCH: ${{ steps.previous.outputs.scratch }}
+      run: |
+        set -euo pipefail
+        if bash "${GITHUB_ACTION_PATH}/start-bundle.sh" HEAD "${SCRATCH}/current" "${PROJECT}"; then
+          exit 0
+        fi
+        if ! refusal="$(docker compose -p "${PROJECT}" logs --no-color --no-log-prefix db-migrate \
+          | grep -E "component '[^']+' version [0-9]+ .*the chain has been rewritten")"; then
+          echo "::error::the bundle did not start on the saved data"
+          exit 1
+        fi
+        echo "refusal=${refusal}" >> "$GITHUB_OUTPUT"
+
+    - name: Read the preset and the hook back
+      id: read
+      if: ${{ steps.update.outputs.refusal == '' }}
+      shell: bash
+      env:
+        NAME: ${{ inputs.project-name }}
+        SCRATCH: ${{ steps.previous.outputs.scratch }}
+        URL: ${{ steps.previous.outputs.url }}
+      run: |
+        set -euo pipefail
+        key="$(cat "${SCRATCH}/key")"
+        curl --fail-with-body -sS -H "Authorization: Bearer ${key}" "${URL}/api/presets/${NAME}" \
+          | jq -e --arg name "${NAME}" '., .data.name == $name'
+        curl --fail-with-body -sS -H "Authorization: Bearer ${key}" "${URL}/api/hooks" \
+          | jq -e --arg name "${NAME}" '., any(.data.items[]; .name == $name)'
+
+    - name: Write the verdict to the job's summary
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        READ: ${{ steps.read.outcome }}
+        REFUSAL: ${{ steps.update.outputs.refusal }}
+        VERSION: ${{ steps.previous.outputs.version }}
+      run: |
+        set -euo pipefail
+        if [ "${READ}" = success ]; then
+          verdict="Passed: a server of ${VERSION} updated to this image, and its preset and hook were read back."
+        elif [ -n "${REFUSAL}" ]; then
+          verdict="Passed on a refusal: this image rewrites a member ${VERSION} released, and \`db-migrate\` refused the saved database. Nothing is proven of the data. \`${REFUSAL}\`"
+        else
+          verdict="Failed: a server of ${VERSION:-the previous release} did not update to this image with its saved data. The job's log says where."
+        fi
+        printf '### update test\n\n%s\n' "${verdict}" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Dump the stack's logs
+      if: ${{ failure() && steps.previous.outcome == 'success' }}
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project-name }}
+      run: |
+        set -euo pipefail
+        echo "::group::compose ps"
+        docker compose -p "${PROJECT}" ps -a
+        echo "::endgroup::"
+        echo "::group::compose logs"
+        docker compose -p "${PROJECT}" logs --no-color
+        echo "::endgroup::"
+
+    - name: Tear the stack down
+      if: ${{ always() && steps.previous.outcome == 'success' }}
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project-name }}
+        SCRATCH: ${{ steps.previous.outputs.scratch }}
+        IMAGE_TAG: ${{ steps.previous.outputs.image-tag }}
+      run: |
+        set -euo pipefail
+        docker compose -p "${PROJECT}" down -v
+        docker image rm "${IMAGE_TAG}"
+        rm -f "${SCRATCH}/key" "${SCRATCH}/setup-token" "${SCRATCH}/postgres-password"

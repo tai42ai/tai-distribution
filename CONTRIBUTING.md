@@ -31,6 +31,8 @@ pins every first-party `tai42-*` package.
   `ai.tai42.e2e.ref` label records
 - `.github/actions/e2e-gate/` — the e2e gate the release and CI run against the
   built image
+- `.github/actions/update-test/` — the update test CI runs against the built
+  image: a server of the previous release updates to it with its saved data
 - `compose/` — Docker Compose bundles
 - `.github/workflows/` — release + CI
 
