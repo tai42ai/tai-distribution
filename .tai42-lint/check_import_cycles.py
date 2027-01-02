@@ -3,7 +3,11 @@
 Every import counts, one inside a function too, but those under `if TYPE_CHECKING:`; a call of `import_module` with a
 literal absolute name is an import of that name. A relative import is resolved by the importing file's place. An
 absolute one is the file whose dotted path from a root is the imported name, the nearest to the importing file where
-several are; a root is a folder that neither is a package nor lies in one. A name that is no tracked file is no edge.
+several are; a root is a folder that neither is a package nor lies in one. Beside the file an import names, the start
+file (`__init__.py`) of every package on its path that the importing file does not lie in is an edge too: Python runs it
+on the way, also where the name itself is no tracked file, as a module a build makes or a folder with no start file. The
+path of such a name starts at the package that the longest part of it names; where no part names one, as in a library's
+name, the import is no edge.
 Exits 1 with every set of files that reach one another, or naming a file it cannot parse.
 """
 
@@ -21,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 COPY_FOLDER = ".tai42-lint"
+ON_THE_WAY = " (run on the way into its package)"
 
 Graph = dict[Path, set[Path]]
 
@@ -97,7 +102,7 @@ def runtime_imports(tree: ast.Module) -> Iterator[ast.Import | ast.ImportFrom]:
 
 
 class Resolver:
-    """Finds the file an import names."""
+    """Finds the place an import names: a tracked file, or the path below a package where the named module would be."""
 
     def __init__(self, files: list[Path]) -> None:
         """Index the files by every name they can be imported by."""
@@ -109,15 +114,18 @@ class Resolver:
                 self._by_name[name].append(file)
 
     def imported_by(self, importer: Path, node: ast.Import | ast.ImportFrom) -> Iterator[Path]:
-        """The files the statement imports."""
+        """The places the statement names."""
         for alias in node.names:
             if isinstance(node, ast.Import):
-                found = self._absolute(alias.name, importer)
+                found = self._absolute(alias.name, importer) or self._below_a_package(alias.name, importer)
             elif node.level:
                 found = self._relative(importer.parents[node.level - 1], node.module, alias.name)
             else:
-                found = self._absolute(f"{node.module}.{alias.name}", importer) or self._absolute(
-                    str(node.module), importer
+                name = f"{node.module}.{alias.name}"
+                found = (
+                    self._absolute(name, importer)
+                    or self._absolute(str(node.module), importer)
+                    or self._below_a_package(name, importer)
                 )
             if found and found != importer:
                 yield found
@@ -125,12 +133,20 @@ class Resolver:
     def _absolute(self, name: str, importer: Path) -> Path | None:
         return max(self._by_name.get(name, []), key=lambda file: shared_depth(file, importer), default=None)
 
-    def _relative(self, folder: Path, module: str | None, name: str) -> Path | None:
+    def _below_a_package(self, name: str, importer: Path) -> Path | None:
+        parts = name.split(".")
+        for length in range(len(parts) - 1, 0, -1):
+            found = self._absolute(".".join(parts[:length]), importer)
+            if found and found.name == "__init__.py":
+                return found.parent.joinpath(*parts[length:])
+        return None
+
+    def _relative(self, folder: Path, module: str | None, name: str) -> Path:
         target = folder.joinpath(*module.split(".")) if module else folder
         candidates = [target / f"{name}.py", target / name / "__init__.py", target / "__init__.py"]
         if module:
             candidates.append(target.parent / f"{target.name}.py")
-        return next((file for file in candidates if file in self._files), None)
+        return next((file for file in candidates if file in self._files), target / name)
 
 
 def parse(folder: Path, file: Path) -> ast.Module:
@@ -142,12 +158,30 @@ def parse(folder: Path, file: Path) -> ast.Module:
 
 
 def import_graph(folder: Path) -> Graph:
-    """Each tracked Python file under the folder with the files it imports."""
+    """Each tracked Python file under the folder with the places its imports name."""
     files = python_files(folder)
     resolver = Resolver(files)
     return {
         file: {target for node in runtime_imports(parse(folder, file)) for target in resolver.imported_by(file, node)}
         for file in files
+    }
+
+
+def start_files_on_the_way(importer: Path, target: Path, files: Graph) -> Iterator[Path]:
+    """The start files Python runs before the target that the importer's own place has not run already."""
+    for folder in target.parents:
+        if folder in importer.parents:
+            break
+        start_file = folder / "__init__.py"
+        if start_file in files:
+            yield start_file
+
+
+def with_start_files(named: Graph) -> Graph:
+    """Each file with the tracked files its imports name and the start files run on the way to every place they name."""
+    return {
+        file: (targets & named.keys()).union(*(start_files_on_the_way(file, target, named) for target in targets))
+        for file, targets in named.items()
     }
 
 
@@ -183,13 +217,14 @@ def circles(graph: Graph) -> list[list[Path]]:
 
 def main() -> int:
     """Print the circles; 1 where there is one."""
-    graph = import_graph(Path())
-    found = circles(graph)
+    named = import_graph(Path())
+    found = circles(with_start_files(named))
     for circle in found:
         print(f"{len(circle)} files reach one another:")
+        named_in_circle = {target for file in circle for target in named[file]}
         for file in circle:
-            print(f"  {file}")
-    print(f"{len(graph)} Python files read, {len(found)} circles")
+            print(f"  {file}{'' if file in named_in_circle else ON_THE_WAY}")
+    print(f"{len(named)} Python files read, {len(found)} circles")
     return 1 if found else 0
 
 
