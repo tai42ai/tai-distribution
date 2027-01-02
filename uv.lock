@@ -1526,20 +1526,20 @@ wheels = [
 
 [[package]]
 name = "tai42-contract"
-version = "45.0.0"
+version = "48.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
     { name = "tzdata" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/55/4a/000fc240bb1259edd9bc5a0248d4a067553ee91447fec5678fbe8e1ec8d2/tai42_contract-45.0.0.tar.gz", hash = "sha256:98fe6024d6bbab0c6c629a5de463ec5a0d6aa067c951d15c9ff4d4ce0ada7238", size = 491059, upload-time = "2027-01-01T10:12:21.072Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6c/5e/833bc3a20f3d1465bb809a20d1af011efa338265621698db3df52bfff046/tai42_contract-48.0.0.tar.gz", hash = "sha256:dea3e2443febe22296b8ef524a84fdb5977cf348451e97e4af2c7bb3a6c2f3a6", size = 491085, upload-time = "2027-01-02T12:21:30.703Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d8/68/23d95ce4727aee0f5a23493090209a5f9e4629b27d195cf191dcfdad7263/tai42_contract-45.0.0-py3-none-any.whl", hash = "sha256:271f21929a0e7f83243399012b4ec40e154d0a2d4b9ac87fbdea5fb02ef35310", size = 603477, upload-time = "2027-01-01T10:12:19.948Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/e4/fbbbd24a813a9628c06f6c32408786d801c5138e34929f28011626d7ab5e/tai42_contract-48.0.0-py3-none-any.whl", hash = "sha256:03869cdc92f2d684dd078aaf3cc7628a585eab2683d50c446c1d685f26dd7248", size = 606947, upload-time = "2027-01-02T12:21:29.565Z" },
 ]
 
 [[package]]
 name = "tai42-kit"
-version = "43.0.0"
+version = "46.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
@@ -1566,9 +1566,9 @@ dependencies = [
     { name = "ruamel-yaml" },
     { name = "tai42-contract" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b2/18/73c84d33f39a20f71bc7afa891888454c1a369dba57a1ef2bf7a6acf1a45/tai42_kit-43.0.0.tar.gz", hash = "sha256:e49b5010474f58705093b920b1c48bf1612a14f4cde9b45d565726088da7f907", size = 1050411, upload-time = "2027-01-01T10:12:17.502Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/54/fe/a32c2b16059af5c690325fc05f62de8cf71e18b233290ccbc77b6476a129/tai42_kit-46.0.0.tar.gz", hash = "sha256:f93d2fb2705815dccf6577096fdc0dfe49de59748303c528b29323bcf02581b7", size = 1057232, upload-time = "2027-01-02T12:21:35.615Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0f/90/80d42194006ab1080f70900f79ce3f5f26703e237576b2dd0763ef84bae0/tai42_kit-43.0.0-py3-none-any.whl", hash = "sha256:bdea4df506d58f97b69859262c467cc0b2d2edb23a7d740fd3e7a77103eb7df5", size = 1279813, upload-time = "2027-01-01T10:12:15.988Z" },
+    { url = "https://files.pythonhosted.org/packages/55/4c/2d7cb2f595f86c37e04fb7a8a824a86a41d826361cf892bd3559a57ae85a/tai42_kit-46.0.0-py3-none-any.whl", hash = "sha256:6e8e06515b63aa3b20f40b1e923c6489215a6fee2c6c342e8d2227246afd5a87", size = 1293731, upload-time = "2027-01-02T12:21:34.167Z" },
 ]
 
 [[package]]
