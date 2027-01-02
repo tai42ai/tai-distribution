@@ -15,7 +15,7 @@
 # Either way every third-party package is installed at the version the tai42/
 # monorepo's uv.lock holds, the version its tests run on.
 ARG SOURCE=pypi
-ARG VERSION=13.0.3 # x-release-please-version
+ARG VERSION=13.0.4 # x-release-please-version
 ARG STUDIO_REF
 
 # ---------------------------------------------------------------------------
