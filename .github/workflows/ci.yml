@@ -152,20 +152,6 @@ jobs:
         with:
           dockerfile: ${{ matrix.dockerfile }}
 
-  # Aggregate gate for branch protection: the matrix legs report as
-  # "hadolint-scan (<dockerfile>)", names protection cannot pin without churning on
-  # every added Dockerfile. This summary is the stable required "hadolint" context;
-  # it fails if any leg failed or was cancelled (and passes only when all ran).
-  hadolint:
-    needs: [reuse, hadolint-scan]
-    if: ${{ needs.reuse.outputs.should_skip != 'true' && !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: All Dockerfile lints green
-        run: |
-          [ "${{ needs.hadolint-scan.result }}" = "success" ] || { echo "hadolint matrix result: ${{ needs.hadolint-scan.result }}"; exit 1; }
-
   # Dry-run resolve the image's PyPI manifest BEFORE any docker build. The image
   # pins every first-party package independently in docker/pypi-requirements.txt,
   # so the file can drift into an INTERNALLY inconsistent set: a stale core pin
@@ -514,36 +500,6 @@ jobs:
           image: ${{ env.IMAGE_REF }}
           project-name: update-test-ci
 
-  # Stable required status for branch protection covering the whole image path. It
-  # runs on every event and passes only when every upstream job of the image path —
-  # changes, reuse, resolve-manifest, build-image — succeeded or was legitimately
-  # skipped by a version-only bump or the reuse dedup. A failed or cancelled upstream
-  # job — including a resolve-manifest that fails while a package index lags a fresh
-  # publish — reds this check so branch protection holds the merge.
-  build-smoke:
-    needs: [changes, reuse, resolve-manifest, build-image]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Image path upstream jobs succeeded or were skipped
-        env:
-          CHANGES: ${{ needs.changes.result }}
-          REUSE: ${{ needs.reuse.result }}
-          RESOLVE: ${{ needs.resolve-manifest.result }}
-          BUILD: ${{ needs.build-image.result }}
-        run: |
-          set -euo pipefail
-          for entry in "changes=${CHANGES}" "reuse=${REUSE}" "resolve-manifest=${RESOLVE}" "build-image=${BUILD}"; do
-            job="${entry%%=*}"
-            result="${entry#*=}"
-            echo "${job} result: ${result}"
-            case "${result}" in
-              success|skipped) ;;
-              *) echo "::error::${job} ${result}"; exit 1 ;;
-            esac
-          done
-
   # Validate every compose file and every profile it declares. Defensive glob:
   # `compose/**/docker-compose.yml` matches every compose file present, and
   # `config --profiles` discovers each file's profiles with no hardcoded list.
@@ -647,12 +603,12 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked
       - name: Lint the Python files
-        uses: tai42ai/tai42-lint/.github/actions/lint@v0.1.0
+        uses: tai42ai/tai42-lint/.github/actions/lint@v0.2.0
         with:
           run: python
       - name: Lint the repository
         if: ${{ !cancelled() }}
-        uses: tai42ai/tai42-lint/.github/actions/lint@v0.1.0
+        uses: tai42ai/tai42-lint/.github/actions/lint@v0.2.0
         with:
           run: repo
 
@@ -702,7 +658,7 @@ jobs:
   # The one required status: green only when every other job passed or was skipped by its
   # own condition.
   ci-ok:
-    needs: [changes, reuse, lint, hadolint-scan, hadolint, resolve-manifest, build-image, build-smoke, compose-config, alignment, alignment-script-tests]
+    needs: [changes, reuse, lint, hadolint-scan, resolve-manifest, build-image, compose-config, alignment, alignment-script-tests]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -711,7 +667,7 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           # The jobs whose own condition may skip them.
-          MAY_SKIP: '["lint", "hadolint-scan", "hadolint", "resolve-manifest", "build-image", "compose-config", "alignment", "alignment-script-tests"]'
+          MAY_SKIP: '["lint", "hadolint-scan", "resolve-manifest", "build-image", "compose-config", "alignment", "alignment-script-tests"]'
         run: |
           jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<<"$NEEDS"
           jq -e --argjson may_skip "$MAY_SKIP" \
