@@ -1,6 +1,6 @@
 # Dependency review on pull requests.
 #
-# Trivy (ci.yml build-smoke + trivy-scheduled.yml) scans the BUILT image for
+# Trivy (ci.yml build-image + trivy-scheduled.yml) scans the BUILT image for
 # known-vulnerable OS/library packages. This job is complementary and PR-time: it
 # diffs the dependency manifests a PR touches (e.g. docker/pypi-requirements.txt)
 # against the base and fails when the change introduces a dependency with a
