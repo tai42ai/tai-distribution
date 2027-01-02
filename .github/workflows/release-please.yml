@@ -22,6 +22,7 @@ concurrency:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Release automation runs on the org repo only, never in a fork.
     if: github.repository == 'tai42ai/tai-distribution'
     permissions:

@@ -31,6 +31,10 @@ env:
       }
     }
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # Image-input agreement gate, ahead of every build leg: the pinned
   # tai42-contract version in docker/pypi-requirements.txt must lie inside the
@@ -41,6 +45,7 @@ jobs:
   # here starts no build, so nothing is scanned, pushed, signed or released.
   alignment:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -95,6 +100,7 @@ jobs:
             runner: ubuntu-24.04-arm
             platform: linux/arm64
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: write # push per-arch digests to GHCR
@@ -226,6 +232,7 @@ jobs:
     needs: build
     if: vars.DOWNSTREAM_BUILD_REPO != ''
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions: {}
     outputs:
       digest: ${{ steps.digest.outputs.digest }}
@@ -288,6 +295,7 @@ jobs:
       && ((needs.downstream-base.result == 'success' && needs.downstream.result == 'success')
         || (needs.downstream-base.result == 'skipped' && needs.downstream.result == 'skipped'))
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -390,6 +398,7 @@ jobs:
     needs: merge
     if: ${{ !cancelled() && needs.merge.result == 'success' && vars.OCIR_IMAGE_PREFIX != '' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -461,6 +470,7 @@ jobs:
     needs: merge
     if: ${{ !cancelled() && needs.merge.result == 'success' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write # create the GitHub Release
       packages: read # pull the released image for the SBOM

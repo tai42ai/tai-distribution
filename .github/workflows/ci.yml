@@ -12,8 +12,8 @@ permissions:
 # Superseded PR runs are cancelled; a run on main never is, so every main commit
 # reaches its own conclusion and the release lane can gate on it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
 
 env:
   # Local-only smoke tag. Built and scanned by `build-image`. Never pushed.
@@ -33,18 +33,22 @@ env:
   # below the image's held version is caught here.
   PROBE_PLUGINS: 'tai42-monitoring-langfuse tai42-storage-s3'
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # Classify the push/PR as a version-only bump (a release-please train branch, or
   # a diff that only touches CHANGELOG.md, .release-please-manifest.json, and the
-  # version stamps of manifests — the release-please x-release-please-version lines
-  # in docker/Dockerfile and charts/tai/Chart.yaml included). The heavy lanes
-  # (smoke image build, PyPI manifest resolve) gate on this output so a release
-  # train and the version-bump merge to main do not rebuild the smoke image for a
-  # change that alters no shipped code — the tag release workflow builds and
-  # publishes the real images. Fail-safe: any case it cannot
-  # classify leaves version_only=false, so the heavy lanes run.
+  # version stamps of manifests, the x-release-please-version line in
+  # docker/Dockerfile included). The heavy lanes (smoke image build, PyPI manifest
+  # resolve) gate on this output so a release train does not build the smoke image for
+  # a change that alters no shipped code; the tag release workflow builds and
+  # publishes the real images. Fail-safe: any case it cannot classify, a binary file or
+  # a failed diff included, leaves version_only=false, so the heavy lanes run.
   changes:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       version_only: ${{ steps.classify.outputs.version_only }}
     steps:
@@ -54,7 +58,8 @@ jobs:
       - id: classify
         env:
           EVENT_NAME: ${{ github.event_name }}
-          HEAD_REF: ${{ github.head_ref }}
+          # Empty on a pull request from a fork: its branch may have any name.
+          HEAD_REF: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
@@ -78,15 +83,20 @@ jobs:
           if [[ -z "${base}" || "${base}" =~ ^0+$ ]]; then emit false; exit 0; fi
           if ! git rev-parse -q --verify "${base}^{commit}" >/dev/null; then emit false; exit 0; fi
 
-          mapfile -t files < <(git diff --name-only "${base}" "${head}")
-          if [[ ${#files[@]} -eq 0 ]]; then emit false; exit 0; fi
+          # A diff that cannot be read, or that names no file => run heavy.
+          files=$(git diff --no-renames --name-only "${base}" "${head}") || { emit false; exit 0; }
+          if [[ -z "${files}" ]]; then emit false; exit 0; fi
 
           version_only=true
-          for f in "${files[@]}"; do
-            [[ -z "${f}" ]] && continue
+          while IFS= read -r f; do
             case "${f}" in
               CHANGELOG.md|*/CHANGELOG.md|.release-please-manifest.json) continue ;;
             esac
+            diff=$(git diff --no-renames --unified=0 "${base}" "${head}" -- "${f}") || { emit false; exit 0; }
+            # The header ends at its `+++` line. A change that shows no line (a binary file, an
+            # empty one) and a changed file mode are no version stamp.
+            lines=$(sed '1,/^+++ /d' <<<"${diff}" | grep -a '^[+-]' || true)
+            if [[ -z "${lines}" || "${diff}" == *$'\nold mode '* ]]; then version_only=false; break; fi
             # Every added/removed content line in this file must be a version stamp.
             while IFS= read -r line; do
               content="${line:1}"
@@ -95,15 +105,16 @@ jobs:
               if printf '%s' "${content}" | grep -Eq '^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"[^"]*",?[[:space:]]*$'; then continue; fi
               case "${content}" in *x-release-please-version*) continue ;; esac
               version_only=false; break
-            done < <(git diff --unified=0 "${base}" "${head}" -- "${f}" | grep -E '^[+-]' | grep -Ev '^(\+\+\+|---)' || true)
+            done <<<"${lines}"
             [[ "${version_only}" == false ]] && break
-          done
+          done <<<"${files}"
 
           emit "${version_only}"
 
   # An identical tree already proven green by a pull-request run is not re-tested; the run still concludes success for the release gate.
   reuse:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       actions: write
       contents: read
@@ -127,6 +138,7 @@ jobs:
     needs: reuse
     if: ${{ needs.reuse.outputs.should_skip != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -148,6 +160,7 @@ jobs:
     needs: [reuse, hadolint-scan]
     if: ${{ needs.reuse.outputs.should_skip != 'true' && !cancelled() }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: All Dockerfile lints green
         run: |
@@ -169,6 +182,7 @@ jobs:
     needs: [reuse, changes]
     if: ${{ needs.reuse.outputs.should_skip != 'true' && needs.changes.outputs.version_only != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -222,6 +236,7 @@ jobs:
     needs: [reuse, resolve-manifest, changes]
     if: ${{ needs.reuse.outputs.should_skip != 'true' && needs.changes.outputs.version_only != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pull Docker Hub images through the mirror
@@ -509,6 +524,7 @@ jobs:
     needs: [changes, reuse, resolve-manifest, build-image]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Image path upstream jobs succeeded or were skipped
         env:
@@ -536,6 +552,7 @@ jobs:
     needs: reuse
     if: ${{ needs.reuse.outputs.should_skip != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pull Docker Hub images through the mirror
@@ -624,6 +641,7 @@ jobs:
     needs: reuse
     if: ${{ needs.reuse.outputs.should_skip != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -651,6 +669,7 @@ jobs:
     needs: reuse
     if: ${{ needs.reuse.outputs.should_skip != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -673,8 +692,29 @@ jobs:
     needs: reuse
     if: ${{ needs.reuse.outputs.should_skip != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
       - name: pytest the image scripts
         run: uv run --locked pytest scripts -q
+
+  # The one required status: green only when every other job passed or was skipped by its
+  # own condition.
+  ci-ok:
+    needs: [changes, reuse, lint, hadolint-scan, hadolint, resolve-manifest, build-image, build-smoke, compose-config, alignment, alignment-script-tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Every job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          # The jobs whose own condition may skip them.
+          MAY_SKIP: '["lint", "hadolint-scan", "hadolint", "resolve-manifest", "build-image", "compose-config", "alignment", "alignment-script-tests"]'
+        run: |
+          jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<<"$NEEDS"
+          jq -e --argjson may_skip "$MAY_SKIP" \
+            'all(to_entries[]; .value.result == "success"
+              or (.value.result == "skipped" and (.key | IN($may_skip[]))))' <<<"$NEEDS" >/dev/null \
+            || { echo "::error::a job failed, was cancelled, or was skipped without leave"; exit 1; }
